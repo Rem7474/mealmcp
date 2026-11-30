@@ -44,4 +44,23 @@ describe('MCP tools', () => {
     svc.recipes.update({ id: recipe.id, steps: [{ text: 'Boil water' }] });
     expect(JSON.parse((await call('get_recipe', { id: recipe.id })).text).notice).toBeUndefined();
   });
+
+  it('handles non-food shopping items, product flags, completion and budget split over MCP', async () => {
+    const added = JSON.parse((await call('add_shopping_item', { name: 'Piles AA', quantity: 1, nonFood: true, category: 'home' })).text);
+    expect(added).toMatchObject({ name: 'Piles AA', category: 'home', isFood: false, trackStock: false, storeIn: null });
+
+    const food = JSON.parse((await call('add_shopping_item', { name: 'Pommes', quantity: 1, unit: 'kg' })).text);
+    await call('check_shopping_item', { id: added.id, checked: true, price: 6.5 });
+    await call('check_shopping_item', { id: food.id, checked: true, price: 3.0 });
+
+    const done = JSON.parse((await call('complete_shopping', { store: 'Super U' })).text);
+    expect(done).toMatchObject({ movedToStock: 1, completedNonStock: 1 });
+    expect(svc.stock.list().map((s) => s.name)).toEqual(['Pommes']);
+
+    const updated = JSON.parse((await call('update_product', { product: 'Piles AA', trackStock: true })).text);
+    expect(updated).toMatchObject({ isFood: false, trackStock: true });
+
+    const summary = JSON.parse((await call('get_spending_summary', { from: '2000-01-01', to: '2099-12-31' })).text);
+    expect(summary).toMatchObject({ foodCents: 300, nonFoodCents: 650 });
+  });
 });
