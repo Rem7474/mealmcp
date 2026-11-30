@@ -4,7 +4,7 @@ import type { Db } from '../db/index.js';
 import { type Location, productAliases, productBarcodes, products, stockItems } from '../db/schema.js';
 import { normalizeGtin } from '../domain/barcode.js';
 import { FORMAT_UNITS, guessLocation } from '../domain/buyFormat.js';
-import { guessCategory } from '../domain/categories.js';
+import { guessCategory, isFoodProduct, tracksStock } from '../domain/categories.js';
 import type { Allergen } from '../domain/diet.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
 import type { ProductNutrition } from '../domain/nutrition.js';
@@ -50,6 +50,9 @@ const shapeProduct = <
     allergens: string | null;
     nutrition: string | null;
     name: string;
+    category: string | null;
+    isFood: boolean | null;
+    trackStock: boolean | null;
     unitPrice: number | null;
     priceUnit: string | null;
     gramsPerPiece: number | null;
@@ -61,6 +64,10 @@ const shapeProduct = <
   barcodes: BarcodeView[] = [],
 ) => ({
   ...p,
+  /** Effective food vs non-food flag (explicit override, else inferred from aisle/name). */
+  isFood: isFoodProduct(p),
+  /** Effective stock-tracking flag (explicit override, else true for food and false for non-food). */
+  trackStock: tracksStock(p),
   /** The first barcode, kept for callers that read one; the full list is `barcodes` (the old column is no longer written). */
   barcode: barcodes[0]?.code ?? null,
   barcodes,

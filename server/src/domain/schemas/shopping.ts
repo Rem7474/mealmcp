@@ -5,6 +5,15 @@ export const shoppingAdd = z.object({
   name: productName,
   quantity: z.number().positive().max(1_000_000).nullable().optional(),
   unit,
+  nonFood: z
+    .boolean()
+    .optional()
+    .describe('Mark the product as non-food (cleaning, hygiene, home...) so completing shopping does not add it to kitchen stock'),
+  category: z
+    .string()
+    .max(60)
+    .optional()
+    .describe('Optional store aisle to set when the product has none yet (e.g. household, hygiene, baby, pets, home)'),
 });
 
 export const shoppingCheck = z.object({

@@ -19,6 +19,8 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
   const [name, setName] = useState(p.name);
   const [category, setCategory] = useState(p.category ?? '');
   const [staple, setStaple] = useState(p.isStaple);
+  const [isFood, setIsFood] = useState(p.isFood ?? true);
+  const [trackStock, setTrackStock] = useState(p.trackStock ?? p.isFood ?? true);
   const [brand, setBrand] = useState(p.brand ?? '');
   const [minStock, setMinStock] = useState(p.minStock !== null ? String(p.minStock) : '');
   const [openedDays, setOpenedDays] = useState(p.openedShelfLifeDays !== null ? String(p.openedShelfLifeDays) : '');
@@ -61,6 +63,8 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         ...(name.trim() && name.trim() !== p.name ? { name: name.trim() } : {}),
         category: category || null,
         staple,
+        isFood,
+        trackStock,
         brand: brand.trim() || null,
         minStock: numOrNull(minStock),
         openedShelfLifeDays: intOrNull(openedDays),
@@ -134,40 +138,68 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
             </Field>
           </div>
 
-          <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('stock.stapleTitle')}>
-            <input type="checkbox" className="size-4 accent-(--accent)" checked={staple} onChange={(e) => setStaple(e.target.checked)} />
-            {t('products.staple')}
-          </label>
-
-          <div className="grid grid-cols-3 gap-2">
-            <Field label={t('stock.shelfLifeLabel')}>
-              <Input inputMode="numeric" value={openedDays} onChange={(e) => setOpenedDays(e.target.value)} className="w-full" />
-            </Field>
-            <Field label={t('stock.frozenLifeLabel')}>
-              <Input inputMode="numeric" value={frozenDays} onChange={(e) => setFrozenDays(e.target.value)} className="w-full" />
-            </Field>
-            <Field label={t('stock.thawedLifeLabel')}>
-              <Input inputMode="numeric" value={thawedDays} onChange={(e) => setThawedDays(e.target.value)} className="w-full" />
-            </Field>
+          <div className="space-y-1.5">
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('stock.stapleTitle')}>
+              <input type="checkbox" className="size-4 accent-(--accent)" checked={staple} onChange={(e) => setStaple(e.target.checked)} />
+              {t('products.staple')}
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('products.nonFoodHint')}>
+              <input
+                type="checkbox"
+                className="size-4 accent-(--accent)"
+                checked={!isFood}
+                onChange={(e) => {
+                  const nextIsFood = !e.target.checked;
+                  setIsFood(nextIsFood);
+                  setTrackStock(nextIsFood);
+                }}
+              />
+              {t('products.nonFood')}
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('products.trackStockHint')}>
+              <input
+                type="checkbox"
+                className="size-4 accent-(--accent)"
+                checked={trackStock}
+                onChange={(e) => setTrackStock(e.target.checked)}
+              />
+              {t('products.trackStock')}
+            </label>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t('stock.gramsPerPiece')}>
-              <Input inputMode="decimal" value={gramsPerPiece} onChange={(e) => setGramsPerPiece(e.target.value)} className="w-full" />
-            </Field>
-            <Field label={t('products.gramsPerMl')}>
-              <Input inputMode="decimal" value={gramsPerMl} onChange={(e) => setGramsPerMl(e.target.value)} className="w-full" />
-            </Field>
-          </div>
+          {isFood && (
+            <>
+              <div className="grid grid-cols-3 gap-2">
+                <Field label={t('stock.shelfLifeLabel')}>
+                  <Input inputMode="numeric" value={openedDays} onChange={(e) => setOpenedDays(e.target.value)} className="w-full" />
+                </Field>
+                <Field label={t('stock.frozenLifeLabel')}>
+                  <Input inputMode="numeric" value={frozenDays} onChange={(e) => setFrozenDays(e.target.value)} className="w-full" />
+                </Field>
+                <Field label={t('stock.thawedLifeLabel')}>
+                  <Input inputMode="numeric" value={thawedDays} onChange={(e) => setThawedDays(e.target.value)} className="w-full" />
+                </Field>
+              </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label={t('stock.drainedNet')}>
-              <Input inputMode="decimal" value={netGrams} onChange={(e) => setNetGrams(e.target.value)} className="w-full" />
-            </Field>
-            <Field label={t('stock.drainedDrained')}>
-              <Input inputMode="decimal" value={drainedGrams} onChange={(e) => setDrainedGrams(e.target.value)} className="w-full" />
-            </Field>
-          </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t('stock.gramsPerPiece')}>
+                  <Input inputMode="decimal" value={gramsPerPiece} onChange={(e) => setGramsPerPiece(e.target.value)} className="w-full" />
+                </Field>
+                <Field label={t('products.gramsPerMl')}>
+                  <Input inputMode="decimal" value={gramsPerMl} onChange={(e) => setGramsPerMl(e.target.value)} className="w-full" />
+                </Field>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t('stock.drainedNet')}>
+                  <Input inputMode="decimal" value={netGrams} onChange={(e) => setNetGrams(e.target.value)} className="w-full" />
+                </Field>
+                <Field label={t('stock.drainedDrained')}>
+                  <Input inputMode="decimal" value={drainedGrams} onChange={(e) => setDrainedGrams(e.target.value)} className="w-full" />
+                </Field>
+              </div>
+            </>
+          )}
 
           {formError && (
             <p role="alert" className="text-sm text-danger">

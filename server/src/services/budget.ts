@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
 import { expenseItems, expenses, households, products } from '../db/schema.js';
+import { isFoodProduct } from '../domain/categories.js';
 import { toNetFrame } from '../domain/convert.js';
 import { today } from '../domain/dates.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
@@ -159,6 +160,25 @@ export function createBudgetService(
         .groupBy(products.category)
         .orderBy(desc(sql`sum(${expenseItems.priceCents})`))
         .all();
+      // Food vs non-food split from itemised receipt lines.
+      const itemised = db
+        .select({
+          name: expenseItems.name,
+          category: products.category,
+          isFood: products.isFood,
+          priceCents: expenseItems.priceCents,
+        })
+        .from(expenseItems)
+        .innerJoin(expenses, eq(expenses.id, expenseItems.expenseId))
+        .leftJoin(products, eq(products.id, expenseItems.productId))
+        .where(where)
+        .all();
+      let foodCents = 0;
+      let nonFoodCents = 0;
+      for (const row of itemised) {
+        if (isFoodProduct({ name: row.name, category: row.category, isFood: row.isFood })) foodCents += row.priceCents;
+        else nonFoodCents += row.priceCents;
+      }
       // Purchases recorded with a total only (no receipt lines) cannot be split by category.
       const notItemisedCents =
         db
@@ -175,6 +195,8 @@ export function createBudgetService(
         byStore,
         byMonth,
         byCategory,
+        foodCents,
+        nonFoodCents,
         notItemisedCents,
       };
     },

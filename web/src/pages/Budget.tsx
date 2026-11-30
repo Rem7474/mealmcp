@@ -204,6 +204,18 @@ function SummaryCard({ currency }: { currency: string }) {
           </p>
           {/* One column: this card sits in half the page, too narrow for three side by side. */}
           <div className="space-y-5">
+            {data.nonFoodCents > 0 && (
+              <section>
+                <h3 className="mb-2 text-sm font-semibold text-muted">{t('budget.foodSplit')}</h3>
+                <Bars
+                  currency={currency}
+                  rows={[
+                    ...(data.foodCents > 0 ? [{ label: t('budget.food'), cents: data.foodCents }] : []),
+                    { label: t('budget.nonFood'), cents: data.nonFoodCents },
+                  ]}
+                />
+              </section>
+            )}
             <section>
               <h3 className="mb-2 text-sm font-semibold text-muted">{t('budget.byCategory')}</h3>
               <Bars

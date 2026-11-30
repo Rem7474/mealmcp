@@ -89,7 +89,7 @@ describe('shopping list organisation', () => {
       [m1.id, 'Pasta'],
     ]);
     expect(tomatoes.category).toBe('produce');
-    expect(list.find((i) => i.name === 'Savon')!.category).toBe('household');
+    expect(list.find((i) => i.name === 'Savon')!.category).toBe('hygiene');
     // An explicit category wins over the guess.
     svc.products.update({ id: tomatoes.productId, category: 'pantry' });
     expect(svc.shopping.get(tomatoes.id).category).toBe('pantry');

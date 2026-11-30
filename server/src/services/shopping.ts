@@ -3,7 +3,7 @@ import type { z } from 'zod';
 import type { Db } from '../db/index.js';
 import { type Location, mealPlan, products, recipes, shoppingItemMeals, shoppingItems } from '../db/schema.js';
 import { roundToPacks } from '../domain/buyFormat.js';
-import { guessCategory } from '../domain/categories.js';
+import { guessCategory, isFoodProduct, tracksStock } from '../domain/categories.js';
 import { convertQuantity, toDrainedFrame, toNetFrame } from '../domain/convert.js';
 import { addDays, today } from '../domain/dates.js';
 import { NotFoundError } from '../domain/errors.js';
@@ -36,6 +36,8 @@ export function createShoppingService(
         productId: shoppingItems.productId,
         name: products.name,
         category: products.category,
+        isFood: products.isFood,
+        trackStock: products.trackStock,
         quantity: shoppingItems.quantity,
         unit: shoppingItems.unit,
         checked: shoppingItems.checked,
@@ -75,17 +77,21 @@ export function createShoppingService(
       neededQuantity != null && row.quantity != null && row.quantity > neededQuantity ? round(row.quantity - neededQuantity) : 0;
     const cost = row.quantity != null ? costCents({ unitPrice, priceUnit, gramsPerPiece, gramsPerMl }, row.quantity, row.unit) : null;
     const estimatedCents = row.priceCents ?? (cost !== null ? Math.round(cost) : null);
-    // Fruit and vegetables out of season come with in-season alternatives of the same kind.
-    const season = seasons.statusOf(row.name);
+    // Fruit and vegetables out of season come with in-season alternatives of the same kind (food only).
+    const isFood = isFoodProduct({ name: row.name, category: row.category, isFood: row.isFood });
+    const trackStock = tracksStock({ name: row.name, category: row.category, isFood: row.isFood, trackStock: row.trackStock });
+    const season = isFood ? seasons.statusOf(row.name) : null;
     return {
       ...row,
       category: row.category ?? guessCategory(row.name),
+      isFood,
+      trackStock,
       needed: neededQuantity,
       packSize,
       packs: packSize && row.quantity != null ? round(row.quantity / packSize) : null,
       surplus,
-      /** Where it will be put away: the place chosen on the line, else the product's usual one. */
-      storeIn: row.location ?? productService.storageOf({ name: row.name, category: row.category, defaultLocation }),
+      /** Where it will be put away (null when the product is not tracked in kitchen stock). */
+      storeIn: trackStock ? (row.location ?? productService.storageOf({ name: row.name, category: row.category, defaultLocation })) : null,
       estimatedCents,
       pricePer: shownPrice({ unitPrice, priceUnit, gramsPerPiece, gramsPerMl }),
       season: season ? (season.inSeason ? ('in' as const) : ('out' as const)) : null,
@@ -157,6 +163,12 @@ export function createShoppingService(
 
     add(input: z.input<typeof shoppingAdd>) {
       const product = productService.findOrCreate(input.name, input.unit);
+      // When explicitly marked non-food (or given a category when none was set yet), save it on the product.
+      const patch: { isFood?: boolean; category?: string } = {};
+      if (input.nonFood && product.isFood !== false) patch.isFood = false;
+      if (input.category && !product.category) patch.category = input.category;
+      else if (input.nonFood && !product.category && !guessCategory(product.name)) patch.category = 'household';
+      if (Object.keys(patch).length > 0) productService.update({ id: product.id, ...patch });
       const rawUnit = input.unit ?? product.defaultUnit;
       const quantity = input.quantity != null ? toBase(input.quantity, rawUnit).quantity : null;
       const unit = normalizeUnit(rawUnit);
@@ -395,18 +407,25 @@ export function createShoppingService(
       // One transaction for the whole thing: a failed expense must not leave a half-emptied list.
       return db.transaction(() => {
         const bought = this.list().filter((i) => i.checked);
+        let movedToStock = 0;
+        let completedNonStock = 0;
         for (const item of bought) {
-          // Put away where asked for the whole trip, else where this line was sent, else the product's usual place.
-          const where = location ?? item.storeIn;
-          if (location ?? item.location) productService.learnLocation(item.productId, where);
           if (item.quantity != null) productService.learnFormat(item.productId, item.quantity, item.unit);
-          stock.add({
-            name: item.name,
-            quantity: item.quantity ?? 1,
-            unit: item.unit,
-            location: where,
-            price: item.priceCents === null ? undefined : item.priceCents / 100,
-          });
+          if (item.trackStock) {
+            // Put away where asked for the whole trip, else where this line was sent, else the product's usual place.
+            const where = location ?? item.storeIn ?? 'pantry';
+            if (location ?? item.location) productService.learnLocation(item.productId, where);
+            stock.add({
+              name: item.name,
+              quantity: item.quantity ?? 1,
+              unit: item.unit,
+              location: where,
+              price: item.priceCents === null ? undefined : item.priceCents / 100,
+            });
+            movedToStock++;
+          } else {
+            completedNonStock++;
+          }
           db.delete(shoppingItems)
             .where(and(mine, eq(shoppingItems.id, item.id)))
             .run();
@@ -428,7 +447,7 @@ export function createShoppingService(
                 location: location ?? 'pantry',
               })
             : null;
-        return { movedToStock: bought.length, location: location ?? null, expenseId: expense?.id ?? null };
+        return { movedToStock, completedNonStock, location: location ?? null, expenseId: expense?.id ?? null };
       });
     },
   };
