@@ -5,7 +5,7 @@ import { api, useAction } from '../api';
 import { addDays, currencySymbol, formatDay, formatMoney, formatQty, LOCATIONS, MEALS, today } from '../format';
 import { type MessageKey, useI18n, useT } from '../i18n';
 import type { BudgetStatus, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
-import { Badge, Button, Card, Disclose, Empty, Input, Select } from '../ui';
+import { Badge, Button, Card, Empty, Input, Select } from '../ui';
 import { deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
 import { AISLES, LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, usePriceOverview } from './shared';
@@ -126,7 +126,7 @@ export function Shopping() {
           </Button>
         </div>
 
-        <Disclose summary={t('shopping.options')}>
+        <div className="space-y-2.5 rounded-2xl bg-surface p-3.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted">{t('shopping.generate.from')}</span>
             <Input
@@ -134,6 +134,7 @@ export function Shopping() {
               aria-label={t('shopping.generate.fromAria')}
               value={range.from}
               onChange={(e) => setRange({ ...range, from: e.target.value })}
+              className="h-9"
             />
             <span className="text-sm text-muted">{t('shopping.generate.to')}</span>
             <Input
@@ -141,8 +142,9 @@ export function Shopping() {
               aria-label={t('shopping.generate.toAria')}
               value={range.to}
               onChange={(e) => setRange({ ...range, to: e.target.value })}
+              className="h-9"
             />
-            <label className="ml-2 flex cursor-pointer items-center gap-2 text-sm">
+            <label className="ml-1 flex cursor-pointer items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 className="size-4"
@@ -152,8 +154,7 @@ export function Shopping() {
               {t('shopping.generate.includeLowStock')}
             </label>
           </div>
-          <p className="mt-2 max-w-2xl text-xs text-muted">{t('shopping.generate.help')}</p>
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t('shopping.group')}>
+          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t('shopping.group')}>
             <span className="text-muted">{t('shopping.group')}</span>
             {(['none', 'aisle', 'meal'] as const).map((mode) => (
               <Button
@@ -167,7 +168,7 @@ export function Shopping() {
               </Button>
             ))}
           </div>
-        </Disclose>
+        </div>
 
         <div className="space-y-2">
           <form onSubmit={add} className="flex flex-wrap gap-2">
@@ -248,18 +249,23 @@ export function Shopping() {
                     .sort((a, b) => Number(a.checked) - Number(b.checked))
                     .map((item) => (
                       <li key={item.id} className="relative flex items-center gap-x-2 px-2 py-1 hover:bg-ink/5 sm:gap-x-3">
-                        <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
+                        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
                           <input
+                            id={`shop-item-${item.id}`}
                             type="checkbox"
                             aria-label={item.name}
                             className="size-[18px] shrink-0 accent-(--accent)"
                             checked={item.checked}
                             onChange={() => run(() => api.patch(`/shopping/${item.id}`, { checked: !item.checked }))}
                           />
-                          <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
-                            <span className="strike w-fit wrap-break-word" data-done={item.checked}>
+                          <div className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+                            <label
+                              htmlFor={`shop-item-${item.id}`}
+                              className="strike w-fit cursor-pointer wrap-break-word"
+                              data-done={item.checked}
+                            >
                               {item.name}
-                            </span>
+                            </label>
                             <span className="flex items-center gap-2">
                               {editingQty === item.id ? (
                                 <Input
@@ -283,11 +289,8 @@ export function Shopping() {
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={(e) => {
-                                    e.preventDefault();
-                                    setEditingQty(item.id);
-                                  }}
-                                  className="text-sm whitespace-nowrap text-muted tabular-nums hover:text-ink hover:underline"
+                                  onClick={() => setEditingQty(item.id)}
+                                  className="cursor-pointer text-sm whitespace-nowrap text-muted tabular-nums hover:text-ink hover:underline"
                                 >
                                   {formatQty(item.quantity, item.unit)}
                                 </button>
@@ -320,8 +323,8 @@ export function Shopping() {
                                 </span>
                               )}
                             </span>
-                          </span>
-                        </label>
+                          </div>
+                        </div>
                         {groupBy === 'meal' && item.meals.length > 1 && (
                           <span className="hidden text-xs text-muted sm:inline">
                             {t('shopping.alsoFor', {

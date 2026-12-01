@@ -77,7 +77,7 @@ export function Accordion({ summary, children, defaultOpen }: { summary: ReactNo
   );
 }
 
-function useWide() {
+export function useWide() {
   const query = '(min-width: 1024px)';
   const matches = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
   const [wide, setWide] = useState(matches);
@@ -239,6 +239,7 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const pressedOutside = useRef(false);
   const swipe = useSwipeToClose(ref, body, onClose);
   useEffect(() => {
     const d = ref.current;
@@ -246,12 +247,33 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
     if (typeof d.showModal === 'function') d.showModal();
     else d.setAttribute('open', '');
   }, []);
+  const supportsClosedBy = typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+  const isOutside = (clientX: number, clientY: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) return false;
+    return clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom;
+  };
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
       onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onPointerDown={
+        supportsClosedBy
+          ? undefined
+          : (e) => {
+              pressedOutside.current = isOutside(e.clientX, e.clientY);
+            }
+      }
+      onPointerUp={
+        supportsClosedBy
+          ? undefined
+          : (e) => {
+              if (pressedOutside.current && isOutside(e.clientX, e.clientY)) onClose();
+              pressedOutside.current = false;
+            }
+      }
       onKeyDown={(e) => e.key === 'Escape' && typeof ref.current?.showModal !== 'function' && onClose()}
       {...swipe}
       className="sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex sm:m-auto sm:max-w-lg sm:rounded-3xl"
@@ -271,6 +293,144 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
         {children}
       </div>
     </dialog>
+  );
+}
+
+/** Native modal confirmation dialog replacing browser `window.confirm()`, with autofocus on the safe Cancel action. */
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel,
+  danger = true,
+  pending = false,
+  onConfirm,
+  onClose,
+}: {
+  title: ReactNode;
+  message: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+  pending?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const titleId = useId();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d || d.open) return;
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.setAttribute('open', '');
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      onKeyDown={(e) => e.key === 'Escape' && typeof ref.current?.showModal !== 'function' && onClose()}
+      className="sheet m-auto w-[min(calc(100%-2rem),26rem)] flex-col overflow-hidden rounded-3xl bg-surface p-5 text-ink shadow-2xl open:flex"
+    >
+      <h2 id={titleId} className="text-xl">
+        {title}
+      </h2>
+      <p className="mt-2 text-sm text-muted">{message}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button autoFocus onClick={onClose} disabled={pending}>
+          {t('common.cancel')}
+        </Button>
+        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={pending}>
+          {confirmLabel ?? t('common.confirm')}
+        </Button>
+      </div>
+    </dialog>
+  );
+}
+
+export interface ActionItem {
+  key: string;
+  label: string;
+  aria?: string;
+  danger?: boolean;
+  run: () => void;
+}
+
+/**
+ * A button-revealing-a-button-group using the native Popover API + CSS Anchor Positioning:
+ * light-dismiss on outside click and Escape, top-layer rendering, and automatic viewport edge flipping.
+ */
+export function ActionPopover({
+  label,
+  actions,
+  triggerClassName = 'flex size-11 cursor-pointer items-center justify-center rounded-lg text-xl leading-none text-muted hover:bg-ink/10 active:bg-ink/10 sm:size-8',
+}: {
+  label: string;
+  actions: ActionItem[];
+  triggerClassName?: string;
+}) {
+  const id = useId();
+  const popoverRef = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button type="button" aria-label={label} popoverTarget={id} className={triggerClassName}>
+        ⋯
+      </button>
+      <div id={id} ref={popoverRef} popover="auto" className="action-popover w-48 rounded-2xl bg-surface-high p-1.5 shadow-xl">
+        {actions.map((a) => (
+          <button
+            key={a.key}
+            type="button"
+            aria-label={a.aria}
+            className={`flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm hover:bg-ink/8 active:bg-ink/10 ${a.danger ? 'text-danger' : ''}`}
+            onClick={() => {
+              popoverRef.current?.hidePopover?.();
+              a.run();
+            }}
+          >
+            {a.label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Segmented pill tab bar to switch between views without hiding content in folded accordions. */
+export function Tabs<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  items: { id: T; label: ReactNode }[];
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors sm:h-9 ${
+              active ? 'bg-accent/20 text-accent-soft' : 'bg-surface text-muted hover:bg-surface-high hover:text-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

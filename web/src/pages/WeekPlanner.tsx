@@ -97,7 +97,7 @@ export function WeekPlanner({ start, onClose }: { start: string; onClose: () => 
   return (
     <Sheet title={t('week.title')} onClose={onClose}>
       {done ? (
-        <div className="space-y-3 p-5 text-sm">
+        <div className="space-y-3 py-2 text-sm">
           <p className="flex items-center gap-2 text-base">
             <CheckCircle size={20} className="text-accent" />
             {t('week.done', { n: done.planned })}
@@ -117,7 +117,7 @@ export function WeekPlanner({ start, onClose }: { start: string; onClose: () => 
           </div>
         </div>
       ) : !shown ? (
-        <div className="space-y-4 overflow-y-auto p-5">
+        <div className="space-y-4 py-2">
           <p className="text-sm text-muted">{t('week.intro')}</p>
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium">{t('week.which')}</legend>
@@ -169,8 +169,8 @@ export function WeekPlanner({ start, onClose }: { start: string; onClose: () => 
         </div>
       ) : (
         <>
-          {shown.source === 'llm' && <p className="px-5 pt-4 text-xs text-muted">{t('week.aiNote')}</p>}
-          <ul className="space-y-3 overflow-y-auto p-5">
+          {shown.source === 'llm' && <p className="pt-2 text-xs text-muted">{t('week.aiNote')}</p>}
+          <ul className="space-y-3 py-2">
             {shown.slots.map((slot) => {
               const why = slot.recipe
                 ? [
@@ -261,7 +261,7 @@ export function WeekPlanner({ start, onClose }: { start: string; onClose: () => 
               );
             })}
           </ul>
-          <footer className="flex flex-wrap items-center gap-2 border-t-2 border-line px-5 py-3">
+          <footer className="sticky bottom-0 -mx-5 mt-3 flex flex-wrap items-center gap-2 border-t-2 border-line bg-surface px-5 py-3">
             <Button
               variant="ghost"
               onClick={() => {

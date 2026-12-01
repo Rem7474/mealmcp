@@ -184,6 +184,13 @@ details.no-chev > summary::before {
 }
 
 /* Checkboxes: a rounded box that fills with the accent and draws its tick. */
+@layer base {
+  input[type='checkbox'] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex-shrink: 0;
+  }
+}
 input[type='checkbox'] {
   appearance: none;
   display: inline-grid;
@@ -215,6 +222,13 @@ input[type='checkbox']:checked::after {
 }
 
 /* Sheets: slide up from the bottom on phones, fade in on wide screens; the page behind does not scroll. */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 dialog.sheet::backdrop {
   background: rgb(0 0 0 / 0.6);
 }
@@ -232,11 +246,50 @@ dialog.sheet[open] {
     animation-name: rise;
   }
 }
-body:has(dialog[open]) {
-  overflow: hidden;
-}
 @media (prefers-reduced-motion: reduce) {
   dialog.sheet[open] {
     animation: none;
+  }
+}
+
+/* Native popover action panels: anchored to their trigger with automatic viewport flipping. */
+[popover].action-popover {
+  border: 0;
+  color: var(--ink);
+}
+@supports (position-area: block-end) {
+  [popover].action-popover {
+    inset: auto;
+    margin: 0.25rem 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+@supports not (position-area: block-end) {
+  [popover].action-popover {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    margin: 0;
+    border-radius: 1.5rem 1.5rem 0 0;
+    padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [popover].action-popover {
+    opacity: 0;
+    translate: 0 -0.25rem;
+    transition: opacity, translate, display, overlay;
+    transition-duration: 0.15s;
+    transition-behavior: allow-discrete;
+  }
+  [popover].action-popover:popover-open {
+    opacity: 1;
+    translate: 0 0;
+    transition-duration: 0.1s;
+    @starting-style {
+      opacity: 0;
+      translate: 0 -0.25rem;
+    }
   }
 }

@@ -371,3 +371,74 @@ describe('Add to stock with a barcode', () => {
     expect(screen.getByLabelText('Barcode')).toHaveValue('3017620422003');
   });
 });
+
+describe('Stock consume and waste summary', () => {
+  it('consumes a product in FEFO order and renders waste reasons', async () => {
+    const { calls } = mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: { user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' } },
+      },
+      'GET /stock': {
+        status: 200,
+        body: [
+          {
+            id: 10,
+            productId: 1,
+            name: 'Flour',
+            category: 'pantry',
+            brand: null,
+            unitPrice: null,
+            priceUnit: null,
+            pricePer: null,
+            paidPer: null,
+            quantity: 1000,
+            unit: 'g',
+            location: 'pantry',
+            expiresOn: null,
+            addedOn: '2026-11-01',
+            approximate: false,
+            packSize: null,
+            packCount: null,
+            opened: false,
+            openedOn: null,
+            frozen: false,
+            frozenOn: null,
+            thawed: false,
+            thawedOn: null,
+            dateKind: null,
+            printedExpiresOn: null,
+            expiryState: 'ok',
+            note: null,
+          },
+        ],
+      },
+      'GET /stock/alerts': { status: 200, body: { lowStock: [], opened: [], expiring: [], toDiscard: [] } },
+      'GET /products': { status: 200, body: [{ id: 1, name: 'Flour', defaultUnit: 'g', aliases: [], barcodes: [] }] },
+      'GET /waste': {
+        status: 200,
+        body: {
+          from: '2026-11-01',
+          to: '2026-12-01',
+          totalCostCents: 350,
+          itemsThrownAway: 2,
+          unpricedItems: 0,
+          byProduct: [{ name: 'Milk', unit: 'ml', quantity: 500, costCents: 150, times: 1 }],
+          byReason: [{ reason: 'expired', count: 2, costCents: 350 }],
+          byMonth: [{ month: '2026-11', count: 2, costCents: 350 }],
+        },
+      },
+      'POST /stock/consume': { status: 200, body: { shortfall: 0, unit: 'g' } },
+    });
+
+    renderApp(<Stock />);
+    expect(await screen.findByText(/Expired \(2/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use from stock' }));
+    await userEvent.type(screen.getByRole('combobox', { name: 'Product' }), 'Flour');
+    await userEvent.type(screen.getByLabelText('Quantity'), '250');
+    await userEvent.click(screen.getByRole('button', { name: 'Deduct' }));
+
+    const consume = calls.find((c) => c.method === 'POST' && c.path === '/stock/consume');
+    expect(consume?.body).toEqual({ name: 'Flour', quantity: 250, unit: 'g' });
+  });
+});

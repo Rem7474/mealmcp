@@ -1,9 +1,9 @@
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
-import { currencySymbol, formatMoney } from '../format';
+import { currencySymbol, formatMoney, today } from '../format';
 import { useT } from '../i18n';
 import type { Product } from '../types';
-import { Accordion, Badge, Button, Empty, Field, Input } from '../ui';
+import { Badge, Button, Card, Empty, Field, Input } from '../ui';
 import { ProductSheet } from './ProductSheet';
 import { ProductDatalist, parseQty, TrendMark, UnitPrice, usePriceOverview, useProducts } from './shared';
 
@@ -21,7 +21,7 @@ export function PricesCard({ currency }: { currency: string }) {
   const overview = usePriceOverview();
   const [editing, setEditing] = useState<number | null>(null);
   const [filter, setFilter] = useState('');
-  const [newPrice, setNewPrice] = useState({ name: '', price: '', quantity: '1', unit: '' });
+  const [newPrice, setNewPrice] = useState({ name: '', price: '', quantity: '1', unit: '', store: '', date: today() });
   const needle = filter.trim().toLowerCase();
   const priced = products
     .filter((p): p is PricedProduct => p.unitPrice !== null && p.priceUnit !== null)
@@ -50,16 +50,18 @@ export function PricesCard({ currency }: { currency: string }) {
         price,
         quantity,
         ...(newPrice.unit.trim() ? { unit: newPrice.unit.trim() } : {}),
+        ...(newPrice.store.trim() ? { store: newPrice.store.trim() } : {}),
+        ...(newPrice.date && newPrice.date !== today() ? { date: newPrice.date } : {}),
       }),
     );
-    setNewPrice({ name: '', price: '', quantity: '1', unit: '' });
+    setNewPrice({ name: '', price: '', quantity: '1', unit: '', store: '', date: today() });
   };
 
   return (
-    <Accordion summary={t('budget.prices.title')}>
+    <Card title={t('budget.prices.title')}>
       <ProductDatalist />
       {edited && <ProductSheet key={edited.id} product={edited} onClose={() => setEditing(null)} />}
-      <p className="mt-2 text-sm text-muted">{t('budget.prices.help')}</p>
+      <p className="text-sm text-muted">{t('budget.prices.help')}</p>
       <form onSubmit={addPrice} className="mt-3 space-y-2">
         <Field label={t('budget.prices.product')}>
           <Input
@@ -96,6 +98,19 @@ export function PricesCard({ currency }: { currency: string }) {
               placeholder={knownUnit ?? t('common.unit')}
               value={newPrice.unit}
               onChange={(e) => setNewPrice({ ...newPrice, unit: e.target.value })}
+              className="w-full"
+            />
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label={t('products.price.store')}>
+            <Input value={newPrice.store} onChange={(e) => setNewPrice({ ...newPrice, store: e.target.value })} className="w-full" />
+          </Field>
+          <Field label={t('products.price.date')}>
+            <Input
+              type="date"
+              value={newPrice.date}
+              onChange={(e) => setNewPrice({ ...newPrice, date: e.target.value })}
               className="w-full"
             />
           </Field>
@@ -175,6 +190,6 @@ export function PricesCard({ currency }: { currency: string }) {
           )}
         </>
       )}
-    </Accordion>
+    </Card>
   );
 }

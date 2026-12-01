@@ -41,6 +41,14 @@ describe('ProductSheet', () => {
           registrationOpen: false,
         },
       },
+      'GET /products/7': {
+        status: 200,
+        body: {
+          stock: { total: 400, unit: 'g', plenty: false, lines: [] },
+          waste: { times: 1, totalCostCents: 150 },
+          usedInRecipes: [{ id: 3, name: 'Hummus' }],
+        },
+      },
       'GET /products/7/prices': {
         status: 200,
         body: {
@@ -77,15 +85,28 @@ describe('ProductSheet', () => {
 
     await userEvent.type(screen.getByLabelText('Brand'), 'Bonduelle');
     await userEvent.click(screen.getByLabelText('Always at home'));
+    await userEvent.click(screen.getByLabelText('Bought loose (never rounded up to a pack)'));
+    await userEvent.selectOptions(screen.getByLabelText('Usual place'), 'pantry');
+    expect(await screen.findByText('In stock: 400 g')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Hummus' })).toHaveAttribute('href', '#recipes/3');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const patch = calls.find((c) => c.method === 'PATCH' && c.path === '/products/7')?.body as Record<string, unknown>;
-    expect(patch).toMatchObject({ brand: 'Bonduelle', staple: true, category: 'pantry', minStock: 200, openedShelfLifeDays: 3 });
+    expect(patch).toMatchObject({
+      brand: 'Bonduelle',
+      staple: true,
+      category: 'pantry',
+      minStock: 200,
+      openedShelfLifeDays: 3,
+      buyLoose: true,
+      defaultLocation: 'pantry',
+    });
     expect(closed).toBe(true);
 
     await userEvent.type(screen.getByPlaceholderText('0.00'), '2,50');
+    await userEvent.type(screen.getByLabelText('Shop (optional)'), 'Biocoop');
     await userEvent.click(screen.getByRole('button', { name: 'Set price' }));
     const priceCall = calls.find((c) => c.method === 'POST' && c.path === '/products/price')?.body as Record<string, unknown>;
-    expect(priceCall).toMatchObject({ name: 'Chickpeas', price: 2.5, quantity: 1, unit: 'g' });
+    expect(priceCall).toMatchObject({ name: 'Chickpeas', price: 2.5, quantity: 1, unit: 'g', store: 'Biocoop' });
   });
 });
