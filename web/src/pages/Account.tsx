@@ -18,7 +18,7 @@ import {
   type TokenInfo,
   type User,
 } from '../types';
-import { Badge, Button, Card, Empty, Fold, Input, Select } from '../ui';
+import { Badge, Button, Card, ConfirmDialog, Empty, Input, Select, Tabs } from '../ui';
 import { AiCard } from './AiCard';
 import { resetSession } from './AuthPage';
 import { ProductSheet } from './ProductSheet';
@@ -27,13 +27,16 @@ import { AISLES, useProducts } from './shared';
 
 const day = (ms: number) => formatDate(new Date(ms).toISOString().slice(0, 10));
 
+type AccountSection = 'general' | 'catalog' | 'integrations' | 'security';
+
 export function Account({ user }: { user: User }) {
   const { t, rich } = useI18n();
   const queryClient = useQueryClient();
   const mcpUrl = `${location.origin}/mcp`;
-  // Links such as #account/connect land on the AI connection card.
+  const [section, setSection] = useState<AccountSection>(() => (location.hash.endsWith('/connect') ? 'integrations' : 'general'));
+  // Links such as #account/connect open the AI & MCP section directly.
   useEffect(() => {
-    if (location.hash.endsWith('/connect')) document.getElementById('connect')?.scrollIntoView?.({ block: 'start' });
+    if (location.hash.endsWith('/connect')) setSection('integrations');
   }, []);
 
   const logout = async () => {
@@ -52,38 +55,61 @@ export function Account({ user }: { user: User }) {
           {t('tab.budget')}
         </a>
       </Card>
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-        <div className="min-w-0 space-y-4">
-          <Fold id="connect" open title={t('account.connect.title')}>
-            <Card>
+      <Tabs
+        label={t('account.tabs')}
+        value={section}
+        onChange={setSection}
+        items={[
+          { id: 'general', label: t('account.tab.general') },
+          { id: 'catalog', label: t('account.tab.catalog') },
+          { id: 'integrations', label: t('account.tab.integrations') },
+          { id: 'security', label: t('account.tab.security') },
+        ]}
+      />
+      {section === 'general' && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <HouseholdCard user={user} />
+            <AccentCard />
+          </div>
+          <div className="min-w-0 space-y-4">
+            <SettingsCard />
+          </div>
+        </div>
+      )}
+      {section === 'catalog' && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          <ProductsCard />
+          <EquipmentCard />
+        </div>
+      )}
+      {section === 'integrations' && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <Card title={t('account.connect.title')}>
               <p className="text-sm">{t('account.connect.address')}</p>
               <code className="mt-1 block rounded-xl bg-surface-high px-3.5 py-2.5 text-sm break-all">{mcpUrl}</code>
               <p className="mt-2 text-sm text-muted">{rich('account.connect.help', { header: <code>Authorization: Bearer …</code> })}</p>
             </Card>
-          </Fold>
-          <AccentCard />
-          <HouseholdCard user={user} />
-          <Fold title={t('settings.title')}>
-            <SettingsCard />
-          </Fold>
-          <Fold title={t('equipment.title')}>
-            <EquipmentCard />
-          </Fold>
-        </div>
-        <div className="min-w-0 space-y-4">
-          <AiCard user={user} />
-          <Fold title={t('tokens.title')}>
+            <AiCard user={user} />
+          </div>
+          <div className="min-w-0 space-y-4">
             <TokensCard />
-          </Fold>
-          <Fold title={t('products.title')}>
-            <ProductsCard />
-          </Fold>
-          <ProfileCard user={user} />
-          <PasswordCard />
-          <DevicesCard />
-          <DeleteAccountCard user={user} />
+          </div>
         </div>
-      </div>
+      )}
+      {section === 'security' && (
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          <div className="min-w-0 space-y-4">
+            <ProfileCard user={user} />
+            <PasswordCard />
+          </div>
+          <div className="min-w-0 space-y-4">
+            <DevicesCard />
+            <DeleteAccountCard user={user} />
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -124,6 +150,7 @@ function HouseholdCard({ user }: { user: User }) {
   const { data: household } = useQuery({ queryKey: ['household'], queryFn: () => api.get<Household>('/household') });
   const { run, pending } = useAction();
   const [invite, setInvite] = useState<{ code: string; expiresAt: number } | null>(null);
+  const [removing, setRemoving] = useState<{ id: number; name: string } | null>(null);
 
   const createInvite = async () => setInvite((await run(() => api.post('/household/invites'))) as { code: string; expiresAt: number });
 
@@ -138,6 +165,20 @@ function HouseholdCard({ user }: { user: User }) {
         )
       }
     >
+      {removing && (
+        <ConfirmDialog
+          title={t('household.remove')}
+          message={t('household.removeConfirm', { name: removing.name })}
+          confirmLabel={t('household.remove')}
+          pending={pending}
+          onConfirm={() => {
+            const id = removing.id;
+            setRemoving(null);
+            void run(() => api.del(`/household/members/${id}`));
+          }}
+          onClose={() => setRemoving(null)}
+        />
+      )}
       <ul className="divide-y divide-line text-sm">
         {household?.members.map((m) => (
           <li key={m.id} className="flex items-center justify-between gap-2 py-2">
@@ -146,13 +187,7 @@ function HouseholdCard({ user }: { user: User }) {
             </span>
             {m.role === 'owner' && <Badge tone="accent">{t('role.owner')}</Badge>}
             {user.role === 'owner' && m.id !== user.id && (
-              <Button
-                variant="danger"
-                disabled={pending}
-                onClick={() =>
-                  window.confirm(t('household.removeConfirm', { name: m.name })) && run(() => api.del(`/household/members/${m.id}`))
-                }
-              >
+              <Button variant="danger" disabled={pending} onClick={() => setRemoving({ id: m.id, name: m.name })}>
                 {t('household.remove')}
               </Button>
             )}
@@ -174,6 +209,7 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0]; // Monday first; 0 = Sunday
 /** Default servings and which meals are planned on which days. */
 function SettingsCard() {
   const t = useT();
+  const queryClient = useQueryClient();
   const { data } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
   const { run, pending } = useAction();
   const [draft, setDraft] = useState<HouseholdSettings | null>(null);
@@ -192,6 +228,7 @@ function SettingsCard() {
   };
   const save = async () => {
     await run(() => api.put('/settings', current));
+    await queryClient.invalidateQueries({ queryKey: ['seasons'] });
     setDraft(null);
     setSaved(true);
   };
@@ -415,9 +452,27 @@ function EquipmentCard() {
       ) : (
         <ul className="divide-y divide-line text-sm">
           {items.map((item) => (
-            <li key={item.id} className="flex items-center gap-3 py-2">
-              <span className="min-w-0 flex-1 truncate font-medium">{item.name}</span>
-              <Badge>{t(`equipment.${item.kind}`)}</Badge>
+            <li key={item.id} className="flex flex-wrap items-center gap-2 py-2">
+              <Input
+                key={item.name}
+                aria-label={t('equipment.edit', { name: item.name })}
+                defaultValue={item.name}
+                onBlur={(e) => {
+                  const next = e.currentTarget.value.trim();
+                  if (next && next !== item.name) void run(() => api.patch(`/equipment/${item.id}`, { name: next }));
+                }}
+                onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                className="h-9 min-w-32 flex-1 bg-transparent px-2 hover:bg-surface-high"
+              />
+              <Select
+                aria-label={t('equipment.appliance')}
+                value={item.kind}
+                onChange={(e) => void run(() => api.patch(`/equipment/${item.id}`, { kind: e.target.value }))}
+                className="h-9 text-xs"
+              >
+                <option value="appliance">{t('equipment.appliance')}</option>
+                <option value="utensil">{t('equipment.utensil')}</option>
+              </Select>
               <label className="flex items-center gap-1">
                 <input
                   type="checkbox"

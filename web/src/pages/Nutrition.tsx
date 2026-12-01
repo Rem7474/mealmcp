@@ -3,8 +3,8 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { api, useAction } from '../api';
 import { type MessageKey, useT } from '../i18n';
 import type { HouseholdSettings, NutrientValues, NutritionHit, Product, RecipeNutritionInfo } from '../types';
-import { Accordion, Badge, Button, Input } from '../ui';
-import { parseQty, useProducts } from './shared';
+import { Badge, Button, Input } from '../ui';
+import { parseQty } from './shared';
 
 /** The nutrition module is optional (household setting): nothing here shows or calls out until it is on. */
 export function useNutritionEnabled(): boolean {
@@ -88,42 +88,8 @@ export function RecipeNutrition({ id }: { id: number }) {
   );
 }
 
-/** Per-product values: looked up on Open Food Facts (only the product name is sent) or typed by hand. */
-export function ProductNutritionCard() {
-  const t = useT();
-  const on = useNutritionEnabled();
-  const products = useProducts();
-  const [open, setOpen] = useState<number | null>(null);
-  if (!on || !products.data || products.data.length === 0) return null;
-  return (
-    <Accordion summary={t('nutrition.products.title')}>
-      <p className="mt-2 text-sm text-muted">{t('nutrition.products.help')}</p>
-      <ul className="mt-3 max-h-[28rem] divide-y divide-line overflow-y-auto overscroll-contain text-sm">
-        {products.data.map((p) => (
-          <li key={p.id} className="py-2">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <div className="min-w-40 flex-1">
-                <div className="font-medium wrap-break-word">{p.name}</div>
-                <div className="text-xs text-muted">
-                  {p.nutrition
-                    ? `${summary(p.nutrition.per100)} (${p.nutrition.source === 'openfoodfacts' ? 'Open Food Facts' : t('nutrition.manual')})`
-                    : t('nutrition.unset')}
-                </div>
-              </div>
-              <Button variant="ghost" compact aria-expanded={open === p.id} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                {t('nutrition.edit')}
-              </Button>
-            </div>
-            {open === p.id && <ProductEditor product={p} onDone={() => setOpen(null)} />}
-          </li>
-        ))}
-      </ul>
-      <p className="mt-3 text-xs text-muted">{t('nutrition.credit')}</p>
-    </Accordion>
-  );
-}
-
-function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
+/** Per-product values: looked up on Open Food Facts (only the product name is sent) or typed by hand. Shown in the product sheet. */
+export function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
   const t = useT();
   const { run, pending } = useAction();
   const [query, setQuery] = useState(product.name);

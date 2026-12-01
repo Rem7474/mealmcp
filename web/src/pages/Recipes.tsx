@@ -5,7 +5,7 @@ import { api, useAction } from '../api';
 import { formatDate, formatMoney, formatQty, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
 import type { Availability, MealType, Produce, Recipe, RecipeCost, RecipeStats, RecipeSummary, Seasonal } from '../types';
-import { Accordion, Badge, Button, Card, Empty, Field, Input, Select, Sheet, Stars } from '../ui';
+import { Accordion, Badge, Button, Card, ConfirmDialog, Empty, Field, Input, Select, Sheet, Stars, useWide } from '../ui';
 import { CookingMode } from './CookingMode';
 import { RecipeNutrition } from './Nutrition';
 import { StarterRecipesCard } from './Starter';
@@ -77,10 +77,10 @@ export function Recipes() {
   });
   const tags = [...new Set(all.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
 
+  const wide = useWide();
   if (view.mode === 'edit') return <RecipeForm recipe={view.recipe} onDone={(id) => (id ? openDetail(id) : openList())} />;
   const selected = view.mode === 'detail' ? view.id : null;
   // Wide screens never show an empty detail pane: the first recipe of the list is previewed until one is chosen.
-  const wide = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1024px)').matches;
   const shown = selected ?? (wide ? (recipes[0]?.id ?? null) : null);
 
   const list = (
@@ -143,7 +143,7 @@ export function Recipes() {
           ))}
       </div>
       {recipes.length === 0 ? (
-        search || tag || favoritesOnly ? (
+        search || tag || favoritesOnly || minRating > 0 ? (
           <Empty>{t('recipes.noMatch')}</Empty>
         ) : (
           loaded && <StarterRecipesCard />
@@ -309,6 +309,7 @@ function RecipeDetail({
 }) {
   const [planning, setPlanning] = useState(false);
   const [cooking, setCooking] = useState(Boolean(initialCook));
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [planned, setPlanned] = useState<string | null>(null);
   const [scaledServings, setScaledServings] = useState<number | null>(initialServings ?? null);
   const t = useT();
@@ -324,12 +325,17 @@ function RecipeDetail({
     enabled: Boolean(recipe),
   });
   const currency = useCurrency();
-  const { data: cost } = useQuery({ queryKey: ['recipe', id, 'cost'], queryFn: () => api.get<RecipeCost>(`/recipes/${id}/cost`) });
+  const costQuery = scaledServings !== null && recipe && scaledServings !== recipe.servings ? `?servings=${scaledServings}` : '';
+  const { data: cost } = useQuery({
+    queryKey: ['recipe', id, 'cost', costQuery],
+    queryFn: () => api.get<RecipeCost>(`/recipes/${id}/cost${costQuery}`),
+    enabled: Boolean(recipe),
+  });
   const { run, pending } = useAction();
   if (!recipe) return null;
 
   const remove = async () => {
-    if (!confirm(t('recipes.confirmDelete', { name: recipe.name }))) return;
+    setConfirmingDelete(false);
     await run(() => api.del(`/recipes/${id}`));
     onBack();
   };
@@ -351,6 +357,16 @@ function RecipeDetail({
             setCooking(false);
             if (location.hash.includes('/cook')) history.replaceState(null, '', `#recipes/${id}`);
           }}
+        />
+      )}
+      {confirmingDelete && (
+        <ConfirmDialog
+          title={t('recipes.delete')}
+          message={t('recipes.confirmDelete', { name: recipe.name })}
+          confirmLabel={t('recipes.delete')}
+          pending={pending}
+          onConfirm={() => void remove()}
+          onClose={() => setConfirmingDelete(false)}
         />
       )}
       {planning && <PlanRecipe recipe={recipe} onClose={() => setPlanning(false)} onPlanned={(date) => setPlanned(date)} />}
@@ -379,7 +395,7 @@ function RecipeDetail({
               {t('recipes.plan')}
             </Button>
             <Button onClick={() => onEdit(recipe)}>{t('recipes.edit')}</Button>
-            <Button variant="danger" disabled={pending} onClick={remove}>
+            <Button variant="danger" disabled={pending} onClick={() => setConfirmingDelete(true)}>
               {t('recipes.delete')}
             </Button>
           </div>

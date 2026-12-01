@@ -133,7 +133,10 @@ function Shell({ user }: { user: User }) {
             <span className="sm:hidden">{t(`tab.${tab}`)}</span>
             <span className="max-sm:hidden">MealMCP</span>
           </h1>
-          <nav className="hidden flex-1 items-center gap-1 overflow-x-auto py-2 [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden">
+          <nav
+            aria-label={t('nav.primary')}
+            className="hidden flex-1 items-center gap-1 overflow-x-auto py-2 [scrollbar-width:none] sm:flex [&::-webkit-scrollbar]:hidden"
+          >
             {NAV.map(({ id, Icon }) => (
               <button
                 type="button"
@@ -201,7 +204,10 @@ function Shell({ user }: { user: User }) {
       </main>
       <UndoHost />
       {/* Phones: the tabs move to a bar under the thumb. */}
-      <nav className="fixed inset-x-0 bottom-0 z-10 flex bg-surface pb-[env(safe-area-inset-bottom)] sm:hidden">
+      <nav
+        aria-label={t('nav.mobile')}
+        className="fixed inset-x-0 bottom-0 z-10 flex bg-surface pb-[env(safe-area-inset-bottom)] sm:hidden"
+      >
         {PHONE_NAV.map(({ id, Icon }) => (
           <button
             type="button"

@@ -109,7 +109,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t('purchase.title')} onClose={onClose}>
       {done ? (
-        <div className="space-y-3 p-5 text-sm">
+        <div className="space-y-3 py-2 text-sm">
           <p className="flex items-center gap-2 text-base">
             <CheckCircle size={20} className="text-accent" />
             {t('purchase.done', { n: done.added })}
@@ -118,7 +118,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
           <Button onClick={onClose}>{t('app.close')}</Button>
         </div>
       ) : !drafts ? (
-        <div className="space-y-3 overflow-y-auto p-5">
+        <div className="space-y-3 py-2">
           <p className="text-sm text-muted">{t('purchase.intro')}</p>
           <Field label={t('purchase.text')}>
             <textarea
@@ -159,7 +159,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <>
-          <div className="space-y-3 overflow-y-auto p-5">
+          <div className="space-y-3 py-2">
             {drafts.length === 0 && <p className="text-sm text-muted">{t('purchase.empty')}</p>}
             <ul className="space-y-3">
               {drafts.map((d, i) => (
@@ -227,7 +227,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
               </Field>
             </div>
           </div>
-          <footer className="flex flex-wrap items-center gap-2 border-t-2 border-line px-5 py-3">
+          <footer className="sticky bottom-0 -mx-5 mt-3 flex flex-wrap items-center gap-2 border-t-2 border-line bg-surface px-5 py-3">
             <Button onClick={() => setDrafts(null)}>{t('purchase.back')}</Button>
             <Button variant="primary" disabled={pending || kept.length === 0} onClick={apply}>
               {t('purchase.apply', { n: kept.length })}

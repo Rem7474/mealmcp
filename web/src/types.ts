@@ -113,6 +113,11 @@ export interface CatalogLookup {
   suggestions: { id: number; name: string }[];
 }
 
+export interface CatalogSearchHit extends CatalogHit {
+  known: { productId: number; productName: string; packSize: number | null; unit: string | null } | null;
+  suggestions: { id: number; name: string }[];
+}
+
 export interface Product {
   id: number;
   name: string;
@@ -146,11 +151,32 @@ export interface Product {
   /** Every barcode of the product, one per format, with its pack size when known. */
   barcodes: ProductBarcode[];
   aliases: string[];
+  /** Explicit EU allergen list; null: the guess made from the name applies. */
+  allergens?: string[] | null;
+  /** How it is usually bought (one pack holds this much). */
+  buyPackSize?: number | null;
+  buyPackUnit?: string | null;
+  /** Bought loose: the shopping list is never rounded up to a pack. */
+  buyLoose?: boolean;
+  /** Where it is put away when bought; null: a guess from its aisle. */
+  defaultLocation?: Location | null;
   /** Calories and macros per 100 g, when the nutrition module has them. */
   nutrition: { per100: NutrientValues; source: 'openfoodfacts' | 'manual'; code?: string; label?: string; auto?: boolean } | null;
 }
 
 export type NutrientValues = Partial<Record<'kcal' | 'protein' | 'carbs' | 'sugars' | 'fat' | 'saturatedFat' | 'fiber' | 'salt', number>>;
+
+/** `GET /products/:id`: everything about one product in a single read. */
+export interface ProductOverview {
+  stock: {
+    total: number;
+    unit: string;
+    plenty: boolean;
+    lines: { id: number; location: Location; quantity: number; unit: string; expiresOn: string | null }[];
+  };
+  waste: { times: number; totalCostCents: number };
+  usedInRecipes: { id: number; name: string }[];
+}
 
 export interface NutritionHit {
   code: string;
@@ -468,6 +494,8 @@ export interface WasteSummary {
   itemsThrownAway: number;
   unpricedItems: number;
   byProduct: { name: string; unit: string; quantity: number; costCents: number; times: number }[];
+  byReason?: { reason: 'expired' | 'spoiled' | 'leftover' | 'other'; count: number; costCents: number }[];
+  byMonth?: { month: string; count: number; costCents: number }[];
 }
 
 export interface PlanSlot {

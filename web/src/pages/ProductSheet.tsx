@@ -1,20 +1,27 @@
 import { X } from '@phosphor-icons/react';
+import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
-import { currencySymbol } from '../format';
+import { currencySymbol, formatMoney, formatQty, LOCATIONS, today } from '../format';
 import { type MessageKey, useT } from '../i18n';
-import type { Product } from '../types';
+import { ALLERGENS, type Product, type ProductOverview } from '../types';
 import { Badge, Button, Field, Input, Select, Sheet } from '../ui';
+import { ProductEditor, useNutritionEnabled } from './Nutrition';
 import { AISLES, PriceHistoryView, parseQty, UnitPrice, useCurrency } from './shared';
+
+const PACK_UNITS = ['g', 'ml', 'piece'] as const;
 
 /**
  * Unified product editor: identity, aisle, staple flag, thresholds, shelf life, conversions, drained weight,
- * aliases, barcodes, and price — replacing the scattered inputs across Account, Stock and Budget.
+ * usual place and pack, allergens, aliases, barcodes, nutrition, and price — replacing the scattered inputs
+ * across Account, Stock and Budget. It opens on what the product is doing right now (stock, recipes, waste).
  */
 export function ProductSheet({ product: p, onClose }: { product: Product; onClose: () => void }) {
   const t = useT();
   const currency = useCurrency();
   const { run, pending } = useAction();
+  const nutritionOn = useNutritionEnabled();
+  const { data: overview } = useQuery({ queryKey: ['product', p.id], queryFn: () => api.get<ProductOverview>(`/products/${p.id}`) });
 
   const [name, setName] = useState(p.name);
   const [category, setCategory] = useState(p.category ?? '');
@@ -22,6 +29,12 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
   const [isFood, setIsFood] = useState(p.isFood ?? true);
   const [trackStock, setTrackStock] = useState(p.trackStock ?? p.isFood ?? true);
   const [brand, setBrand] = useState(p.brand ?? '');
+  const [barcode, setBarcode] = useState(p.barcode ?? '');
+  const [defaultLocation, setDefaultLocation] = useState<string>(p.defaultLocation ?? '');
+  const [buyLoose, setBuyLoose] = useState(p.buyLoose ?? false);
+  const [buyPackSize, setBuyPackSize] = useState(p.buyPackSize != null ? String(p.buyPackSize) : '');
+  const [buyPackUnit, setBuyPackUnit] = useState<string>(p.buyPackUnit ?? 'g');
+  const [allergens, setAllergens] = useState<string[] | null>(p.allergens ?? null);
   const [minStock, setMinStock] = useState(p.minStock !== null ? String(p.minStock) : '');
   const [openedDays, setOpenedDays] = useState(p.openedShelfLifeDays !== null ? String(p.openedShelfLifeDays) : '');
   const [frozenDays, setFrozenDays] = useState(p.frozenShelfLifeDays !== null ? String(p.frozenShelfLifeDays) : '');
@@ -31,7 +44,7 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
   const [netGrams, setNetGrams] = useState(p.drainedRatio ? '100' : '');
   const [drainedGrams, setDrainedGrams] = useState(p.drainedRatio ? String(Math.round(p.drainedRatio * 1000) / 10) : '');
   const [alias, setAlias] = useState('');
-  const [priceForm, setPriceForm] = useState({ price: '', quantity: '1', unit: p.priceUnit ?? p.defaultUnit });
+  const [priceForm, setPriceForm] = useState({ price: '', quantity: '1', unit: p.priceUnit ?? p.defaultUnit, store: '', date: today() });
   const [formError, setFormError] = useState<string | null>(null);
 
   const save = async (e: FormEvent) => {
@@ -58,6 +71,12 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
     }
     setFormError(null);
 
+    // Only what was touched is sent: an untouched pack size or allergen list stays as the server learned it.
+    const packSize = numOrNull(buyPackSize);
+    const packChanged = packSize !== (p.buyPackSize ?? null) || (packSize !== null && buyPackUnit !== (p.buyPackUnit ?? 'g'));
+    const allergensChanged = JSON.stringify(allergens) !== JSON.stringify(p.allergens ?? null);
+    const trimmedBarcode = barcode.trim();
+
     await run(() =>
       api.patch(`/products/${p.id}`, {
         ...(name.trim() && name.trim() !== p.name ? { name: name.trim() } : {}),
@@ -73,6 +92,11 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         gramsPerPiece: numOrNull(gramsPerPiece),
         gramsPerMl: numOrNull(gramsPerMl),
         ...(drainedPatch !== undefined ? { drained: drainedPatch } : {}),
+        ...(trimmedBarcode !== (p.barcode ?? '') ? { barcode: trimmedBarcode || null } : {}),
+        ...(defaultLocation !== (p.defaultLocation ?? '') ? { defaultLocation: defaultLocation || null } : {}),
+        ...(buyLoose !== (p.buyLoose ?? false) ? { buyLoose } : {}),
+        ...(packChanged ? { buyPack: packSize === null ? null : { size: packSize, unit: buyPackUnit } } : {}),
+        ...(allergensChanged ? { allergens } : {}),
       }),
     );
     onClose();
@@ -96,14 +120,52 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         price,
         quantity,
         unit: priceForm.unit.trim() || p.defaultUnit,
+        ...(priceForm.store.trim() ? { store: priceForm.store.trim() } : {}),
+        ...(priceForm.date && priceForm.date !== today() ? { date: priceForm.date } : {}),
       }),
     );
-    setPriceForm((f) => ({ ...f, price: '' }));
+    setPriceForm((f) => ({ ...f, price: '', store: '', date: today() }));
   };
+
+  const toggleAllergen = (a: string) =>
+    setAllergens((cur) => {
+      const list = cur ?? [];
+      return list.includes(a) ? list.filter((x) => x !== a) : [...list, a];
+    });
 
   return (
     <Sheet title={p.name} onClose={onClose}>
       <div className="space-y-5">
+        {overview && (
+          <section aria-label={t('products.overview')} className="space-y-1.5 rounded-2xl bg-surface-high/60 p-3.5 text-sm">
+            <p className="font-medium">
+              {overview.stock.plenty
+                ? t('products.plenty')
+                : overview.stock.total > 0
+                  ? t('products.inStock', { qty: formatQty(overview.stock.total, overview.stock.unit) })
+                  : t('products.noStock')}
+            </p>
+            <p className="text-muted">
+              {t('products.usedIn')}{' '}
+              {overview.usedInRecipes.length === 0
+                ? t('products.noRecipes')
+                : overview.usedInRecipes.map((r, i) => (
+                    <span key={r.id}>
+                      {i > 0 && ', '}
+                      <a href={`#recipes/${r.id}`} onClick={onClose} className="text-accent-soft underline">
+                        {r.name}
+                      </a>
+                    </span>
+                  ))}
+            </p>
+            {overview.waste.times > 0 && (
+              <p className="text-warn">
+                {t('products.wasted', { n: overview.waste.times, cost: formatMoney(overview.waste.totalCostCents, currency) })}
+              </p>
+            )}
+          </section>
+        )}
+
         <form onSubmit={save} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('products.name')}>
@@ -138,10 +200,61 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
             </Field>
           </div>
 
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('products.barcode')}>
+              <Input
+                inputMode="numeric"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value.replace(/\D/g, ''))}
+                className="w-full"
+              />
+            </Field>
+            <Field label={t('products.defaultLocation')}>
+              <Select value={defaultLocation} onChange={(e) => setDefaultLocation(e.target.value)} className="w-full">
+                <option value="">{t('products.defaultLocation.auto')}</option>
+                {LOCATIONS.map((l) => (
+                  <option key={l} value={l}>
+                    {t(`location.${l}`)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Field label={t('products.buyPack')}>
+              <Input
+                inputMode="decimal"
+                disabled={buyLoose}
+                value={buyPackSize}
+                onChange={(e) => setBuyPackSize(e.target.value)}
+                className="w-full"
+              />
+            </Field>
+            <Field label={t('products.buyPackUnit')}>
+              <Select disabled={buyLoose} value={buyPackUnit} onChange={(e) => setBuyPackUnit(e.target.value)} className="w-full">
+                {PACK_UNITS.map((u) => (
+                  <option key={u} value={u}>
+                    {u}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+
           <div className="space-y-1.5">
             <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('stock.stapleTitle')}>
               <input type="checkbox" className="size-4 accent-(--accent)" checked={staple} onChange={(e) => setStaple(e.target.checked)} />
               {t('products.staple')}
+            </label>
+            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
+              <input
+                type="checkbox"
+                className="size-4 accent-(--accent)"
+                checked={buyLoose}
+                onChange={(e) => setBuyLoose(e.target.checked)}
+              />
+              {t('products.buyLoose')}
             </label>
             <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0" title={t('products.nonFoodHint')}>
               <input
@@ -198,6 +311,32 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
                   <Input inputMode="decimal" value={drainedGrams} onChange={(e) => setDrainedGrams(e.target.value)} className="w-full" />
                 </Field>
               </div>
+
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">{t('products.allergens')}</legend>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('products.allergens')}>
+                  <Button
+                    compact
+                    variant={allergens === null ? 'active' : 'secondary'}
+                    aria-pressed={allergens === null}
+                    onClick={() => setAllergens(null)}
+                  >
+                    {t('products.allergens.auto')}
+                  </Button>
+                  {ALLERGENS.map((a) => (
+                    <Button
+                      key={a}
+                      compact
+                      variant={allergens?.includes(a) ? 'active' : 'secondary'}
+                      aria-pressed={allergens?.includes(a) ?? false}
+                      onClick={() => toggleAllergen(a)}
+                    >
+                      {t(`allergen.${a}` as MessageKey)}
+                    </Button>
+                  ))}
+                </div>
+                <p className="text-xs text-muted">{allergens === null ? t('products.allergens.hint') : t('products.allergens.explicit')}</p>
+              </fieldset>
             </>
           )}
 
@@ -221,7 +360,7 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
                 <button
                   type="button"
                   aria-label={t('products.removeAlias', { alias: a })}
-                  className="cursor-pointer rounded p-0.5 text-muted hover:text-ink"
+                  className="grid size-6 cursor-pointer place-items-center rounded text-muted hover:text-ink"
                   onClick={() => run(() => api.del(`/products/alias?alias=${encodeURIComponent(a)}`))}
                 >
                   <X size={12} />
@@ -258,6 +397,13 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
           </section>
         )}
 
+        {nutritionOn && isFood && (
+          <section className="space-y-2 border-t border-line pt-4">
+            <h3 className="text-sm font-medium">{t('products.nutrition')}</h3>
+            <ProductEditor product={p} onDone={() => {}} />
+          </section>
+        )}
+
         <section className="space-y-2 border-t border-line pt-4">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium">{t('products.price')}</h3>
@@ -287,6 +433,17 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
                 value={priceForm.unit}
                 onChange={(e) => setPriceForm({ ...priceForm, unit: e.target.value })}
                 className="w-20"
+              />
+            </Field>
+            <Field label={t('products.price.store')}>
+              <Input value={priceForm.store} onChange={(e) => setPriceForm({ ...priceForm, store: e.target.value })} className="w-36" />
+            </Field>
+            <Field label={t('products.price.date')}>
+              <Input
+                type="date"
+                value={priceForm.date}
+                onChange={(e) => setPriceForm({ ...priceForm, date: e.target.value })}
+                className="w-40"
               />
             </Field>
             <Button type="submit" disabled={pending || !priceForm.price.trim()}>

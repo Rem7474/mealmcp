@@ -17,7 +17,7 @@ import { api, useAction } from '../api';
 import { addDays, formatDate, formatDay, formatMoney, fromIso, MEALS, monthStart, today, weekStart } from '../format';
 import { locale, useT } from '../i18n';
 import type { BudgetStatus, HouseholdSettings, MealType, PlanCost, PlannedMeal, PlanSlot, RecipeSummary, Suggestions } from '../types';
-import { Accordion, Button, Card, Disclose, Fab, Field, Input, Select, Sheet } from '../ui';
+import { ActionPopover, Button, Card, Empty, Fab, Field, Input, Select, Sheet, Tabs } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { useCurrency } from './shared';
 import { WeekPlanner } from './WeekPlanner';
@@ -47,6 +47,7 @@ export function Planning() {
   const insights = new Map((cost?.meals ?? []).map((m) => [m.id, m]));
   const { run, pending } = useAction();
   const [generated, setGenerated] = useState(false);
+  const [view, setView] = useState<'week' | 'nutrition' | 'history'>('week');
   // The add-a-meal form opens from the toolbar, or from the "+" of an empty cell with that cell preselected.
   const [composer, setComposer] = useState<Composer>(null);
   const [planningWeek, setPlanningWeek] = useState(false);
@@ -108,107 +109,130 @@ export function Planning() {
 
       {composer && <AddMeal key={`${composer.date}-${composer.mealType}`} preset={composer} onClose={() => setComposer(null)} />}
 
-      <div className="max-lg:hidden">
-        <UseItUp />
-      </div>
+      <Tabs
+        label={t('plan.tabs')}
+        value={view}
+        onChange={setView}
+        items={[
+          { id: 'week', label: t('plan.tab.week') },
+          { id: 'nutrition', label: t('plan.tab.nutrition') },
+          { id: 'history', label: t('plan.tab.history') },
+        ]}
+      />
 
-      {/* Phones: a strip of the seven days stays under the header; a tap jumps to that day. A dot marks days with meals. */}
-      <nav aria-label={t('plan.thisWeek')} className="sticky top-14 z-[5] -mx-4 flex gap-1.5 bg-bg px-4 py-2 lg:hidden">
-        {days.map((day) => {
-          const isToday = day === today();
-          const planned = meals.some((m) => m.date === day);
-          return (
-            <button
-              type="button"
-              key={day}
-              onClick={() => document.getElementById(`day-${day}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              className={`flex flex-1 cursor-pointer flex-col items-center rounded-lg py-1.5 ${isToday ? 'bg-accent text-accent-ink' : 'bg-surface text-muted'}`}
-            >
-              <span className="text-[10px] tracking-wider uppercase">
-                {fromIso(day).toLocaleDateString(locale(), { weekday: 'narrow' })}
-              </span>
-              <span className="font-semibold tracking-tight text-lg leading-tight tabular-nums">{fromIso(day).getDate()}</span>
-              <span className={`mt-0.5 size-1 rounded-full ${planned ? (isToday ? 'bg-accent-ink' : 'bg-accent') : ''}`} />
-            </button>
-          );
-        })}
-      </nav>
-
-      <WeekMatrix days={days} meals={meals} slots={slots} insights={insights} onAdd={(date, mealType) => setComposer({ date, mealType })} />
-      <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
-        {days.map((day) => {
-          const dayMeals = meals.filter((m) => m.date === day);
-          const daySlots = slots.filter((slot) => slot.date === day);
-          const isToday = day === today();
-          return (
-            <section
-              key={day}
-              id={`day-${day}`}
-              className={`scroll-mt-32 rounded-2xl p-3.5 ${
-                isToday ? 'bg-accent-deep p-4 ring-2 ring-accent sm:col-span-2' : `bg-surface ${day < today() ? 'opacity-60' : ''}`
-              }`}
-            >
-              {dayMeals.length === 0 && daySlots.length === 0 ? (
-                // An empty day takes one line: six of them should not push the week's meals off the screen.
-                <div className="flex items-baseline justify-between gap-3 text-sm">
-                  <h2 className="first-letter:uppercase">{formatDay(day)}</h2>
-                  <p className="text-muted">{t('plan.nothing')}</p>
-                </div>
-              ) : (
-                <>
-                  <h2 className={`mb-2 first-letter:uppercase ${isToday ? 'text-2xl text-accent-soft' : 'text-base'}`}>{formatDay(day)}</h2>
-                  <ul className="space-y-3">
-                    {dayMeals.map((meal) => (
-                      <li key={meal.id}>
-                        <div className="mb-0.5 text-xs tracking-wider text-muted uppercase">{t(`meal.${meal.mealType}`)}</div>
-                        <MealCard meal={meal} insight={insights.get(meal.id)} large={isToday} />
-                      </li>
-                    ))}
-                    {daySlots.map((slot) => (
-                      <li key={slot.mealType}>
-                        <button
-                          type="button"
-                          onClick={() => setComposer({ date: day, mealType: slot.mealType })}
-                          className="min-h-11 w-full cursor-pointer rounded-xl border-2 border-dashed border-control px-3 py-1.5 text-left text-sm font-medium text-muted hover:border-accent hover:text-accent"
-                        >
-                          {t('plan.slot', { meal: t(`meal.${slot.mealType}`) })}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </section>
-          );
-        })}
-      </div>
-
-      <div className="lg:hidden">
-        <UseItUp />
-      </div>
-
-      {recipes?.length === 0 && meals.length === 0 && (
-        <Card title={t('firstSteps.title')}>
-          <p className="text-sm text-muted">{t('firstSteps.text')}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <a
-              href="#recipes"
-              className="inline-flex h-11 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-ink sm:h-10"
-            >
-              {t('firstSteps.recipe')}
-            </a>
-            <a
-              href="#account/connect"
-              className="inline-flex h-11 items-center rounded-xl bg-surface-high px-4 text-sm font-semibold text-ink hover:bg-line sm:h-10"
-            >
-              {t('firstSteps.connect')}
-            </a>
+      {view === 'week' && (
+        <>
+          <div className="max-lg:hidden">
+            <UseItUp />
           </div>
-        </Card>
+
+          {/* Phones: a strip of the seven days stays under the header; a tap jumps to that day. A dot marks days with meals. */}
+          <nav aria-label={t('plan.thisWeek')} className="sticky top-14 z-[5] -mx-4 flex gap-1.5 bg-bg px-4 py-2 lg:hidden">
+            {days.map((day) => {
+              const isToday = day === today();
+              const planned = meals.some((m) => m.date === day);
+              return (
+                <button
+                  type="button"
+                  key={day}
+                  onClick={() => document.getElementById(`day-${day}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className={`flex flex-1 cursor-pointer flex-col items-center rounded-lg py-1.5 ${isToday ? 'bg-accent text-accent-ink' : 'bg-surface text-muted'}`}
+                >
+                  <span className="text-[10px] tracking-wider uppercase">
+                    {fromIso(day).toLocaleDateString(locale(), { weekday: 'narrow' })}
+                  </span>
+                  <span className="font-semibold tracking-tight text-lg leading-tight tabular-nums">{fromIso(day).getDate()}</span>
+                  <span className={`mt-0.5 size-1 rounded-full ${planned ? (isToday ? 'bg-accent-ink' : 'bg-accent') : ''}`} />
+                </button>
+              );
+            })}
+          </nav>
+
+          <WeekMatrix
+            days={days}
+            meals={meals}
+            slots={slots}
+            insights={insights}
+            onAdd={(date, mealType) => setComposer({ date, mealType })}
+          />
+          <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
+            {days.map((day) => {
+              const dayMeals = meals.filter((m) => m.date === day);
+              const daySlots = slots.filter((slot) => slot.date === day);
+              const isToday = day === today();
+              return (
+                <section
+                  key={day}
+                  id={`day-${day}`}
+                  className={`scroll-mt-32 rounded-2xl p-3.5 ${
+                    isToday ? 'bg-accent-deep p-4 ring-2 ring-accent sm:col-span-2' : `bg-surface ${day < today() ? 'opacity-60' : ''}`
+                  }`}
+                >
+                  {dayMeals.length === 0 && daySlots.length === 0 ? (
+                    // An empty day takes one line: six of them should not push the week's meals off the screen.
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <h2 className="first-letter:uppercase">{formatDay(day)}</h2>
+                      <p className="text-muted">{t('plan.nothing')}</p>
+                    </div>
+                  ) : (
+                    <>
+                      <h2 className={`mb-2 first-letter:uppercase ${isToday ? 'text-2xl text-accent-soft' : 'text-base'}`}>
+                        {formatDay(day)}
+                      </h2>
+                      <ul className="space-y-3">
+                        {dayMeals.map((meal) => (
+                          <li key={meal.id}>
+                            <div className="mb-0.5 text-xs tracking-wider text-muted uppercase">{t(`meal.${meal.mealType}`)}</div>
+                            <MealCard meal={meal} insight={insights.get(meal.id)} large={isToday} />
+                          </li>
+                        ))}
+                        {daySlots.map((slot) => (
+                          <li key={slot.mealType}>
+                            <button
+                              type="button"
+                              onClick={() => setComposer({ date: day, mealType: slot.mealType })}
+                              className="min-h-11 w-full cursor-pointer rounded-xl border-2 border-dashed border-control px-3 py-1.5 text-left text-sm font-medium text-muted hover:border-accent hover:text-accent"
+                            >
+                              {t('plan.slot', { meal: t(`meal.${slot.mealType}`) })}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+
+          <div className="lg:hidden">
+            <UseItUp />
+          </div>
+
+          {recipes?.length === 0 && meals.length === 0 && (
+            <Card title={t('firstSteps.title')}>
+              <p className="text-sm text-muted">{t('firstSteps.text')}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <a
+                  href="#recipes"
+                  className="inline-flex h-11 items-center rounded-xl bg-accent px-4 text-sm font-semibold text-accent-ink sm:h-10"
+                >
+                  {t('firstSteps.recipe')}
+                </a>
+                <a
+                  href="#account/connect"
+                  className="inline-flex h-11 items-center rounded-xl bg-surface-high px-4 text-sm font-semibold text-ink hover:bg-line sm:h-10"
+                >
+                  {t('firstSteps.connect')}
+                </a>
+              </div>
+            </Card>
+          )}
+          <BudgetStrip />
+        </>
       )}
-      <BudgetStrip />
-      <PlanNutrition from={start} to={end} />
-      <PlanHistory />
+      {view === 'nutrition' && <PlanNutrition from={start} to={end} />}
+      {view === 'history' && <PlanHistory />}
 
       <Fab label={t('plan.add.title')} onClick={toggleComposer} />
     </>
@@ -269,14 +293,16 @@ function WeekMatrix({
   onAdd: (date: string, mealType: MealType) => void;
 }) {
   const t = useT();
+  const [showAllMeals, setShowAllMeals] = useState(false);
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
   // Rows follow the household settings (the meals it plans each week), plus any meal already planned.
   // Without settings, lunch and dinner are shown.
   const expected = MEALS.filter((m) => (settings?.plannedMeals?.[m]?.length ?? 0) > 0);
-  const rows = MEALS.filter(
+  const defaultRows = MEALS.filter(
     (m) => (expected.length > 0 ? expected.includes(m) : ['lunch', 'dinner'].includes(m)) || meals.some((x) => x.mealType === m),
   );
-  const hidden = MEALS.filter((m) => !rows.includes(m));
+  const rows = showAllMeals ? MEALS : defaultRows;
+  const hidden = MEALS.filter((m) => !defaultRows.includes(m));
   const columns = 'grid grid-cols-[5.5rem_repeat(7,minmax(0,1fr))] gap-1.5';
 
   return (
@@ -328,9 +354,16 @@ function WeekMatrix({
       {hidden.length > 0 && (
         <div className={columns}>
           <div />
-          <div className="col-span-7 flex items-center gap-1.5 px-1 py-1.5 text-xs text-muted">
-            <CaretRight size={12} />
-            {hidden.map((m) => t(`meal.${m}`)).join(', ')}
+          <div className="col-span-7 px-1 py-1">
+            <button
+              type="button"
+              aria-expanded={showAllMeals}
+              onClick={() => setShowAllMeals((v) => !v)}
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-muted hover:bg-surface-high hover:text-ink"
+            >
+              <CaretRight size={12} className={`transition-transform ${showAllMeals ? 'rotate-90' : ''}`} />
+              {hidden.map((m) => t(`meal.${m}`)).join(', ')}
+            </button>
           </div>
         </div>
       )}
@@ -363,45 +396,27 @@ function MealCard({ meal, insight, large = false }: { meal: PlannedMeal; insight
           <ChefHat size={18} />
         </button>
       )}
-      {/* Removing sits behind a menu so it cannot be hit by the thumb that is reaching for "cook". */}
-      <details className="no-chev relative">
-        <summary
-          aria-label={t('common.more')}
-          className="flex size-11 cursor-pointer list-none items-center justify-center rounded-lg text-xl leading-none hover:bg-ink/10 active:bg-ink/10 sm:size-8 [&::-webkit-details-marker]:hidden"
-        >
-          ⋯
-        </summary>
-        <div className="absolute right-0 z-20 mt-1 w-44 rounded-2xl bg-surface-high p-1.5 shadow-lg">
-          {!meal.cooked && (
-            <button
-              type="button"
-              className="flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm active:bg-ink/10"
-              onClick={(e) => {
-                e.currentTarget.closest('details')?.removeAttribute('open');
-                setEditing(true);
-              }}
-            >
-              {t('common.edit')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm text-danger active:bg-ink/10"
-            aria-label={t('plan.remove')}
-            onClick={(e) => {
-              e.currentTarget.closest('details')?.removeAttribute('open');
+      {/* Removing sits behind a native popover menu so it cannot be hit by the thumb that is reaching for "cook". */}
+      <ActionPopover
+        label={t('common.more')}
+        actions={[
+          ...(!meal.cooked ? [{ key: 'edit', label: t('common.edit'), run: () => setEditing(true) }] : []),
+          {
+            key: 'remove',
+            label: t('plan.remove'),
+            aria: t('plan.remove'),
+            danger: true,
+            run: () => {
               setGone(true);
               deferDelete({
                 key: `meal:${meal.id}`,
                 commit: () => void run(() => api.del(`/plan/${meal.id}`)),
                 undo: () => setGone(false),
               });
-            }}
-          >
-            {t('plan.remove')}
-          </button>
-        </div>
-      </details>
+            },
+          },
+        ]}
+      />
     </div>
   );
 
@@ -531,25 +546,28 @@ function PlanNutrition({ from, to }: { from: string; to: string }) {
     queryFn: () => api.get<PlanNutritionData>(`/nutrition/plan?from=${from}&to=${to}`),
     retry: false,
   });
-  if (!data?.days?.length) return null;
   return (
-    <Disclose summary={t('plan.nutrition.title')}>
-      <ul className="divide-y divide-line text-sm">
-        {data.days.map((d) => (
-          <li key={d.date} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-            <span className="font-medium">{formatDay(d.date)}</span>
-            <span className="text-muted tabular-nums">
-              {t('plan.nutrition.macros', {
-                kcal: Math.round(d.perPerson.kcal),
-                protein: Math.round(d.perPerson.protein),
-                carbs: Math.round(d.perPerson.carbs),
-                fat: Math.round(d.perPerson.fat),
-              })}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </Disclose>
+    <Card title={t('plan.nutrition.title')}>
+      {!data?.days?.length ? (
+        <Empty>{t('plan.nothing')}</Empty>
+      ) : (
+        <ul className="divide-y divide-line text-sm">
+          {data.days.map((d) => (
+            <li key={d.date} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <span className="font-medium">{formatDay(d.date)}</span>
+              <span className="text-muted tabular-nums">
+                {t('plan.nutrition.macros', {
+                  kcal: Math.round(d.perPerson.kcal),
+                  protein: Math.round(d.perPerson.protein),
+                  carbs: Math.round(d.perPerson.carbs),
+                  fat: Math.round(d.perPerson.fat),
+                })}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
@@ -564,20 +582,23 @@ function PlanHistory() {
     queryFn: () => api.get<PlanHistoryData>('/plan/history?days=60'),
     retry: false,
   });
-  if (!data?.byRecipe?.length) return null;
   return (
-    <Disclose summary={t('plan.history.title')}>
-      <ul className="divide-y divide-line text-sm">
-        {data.byRecipe.map((r) => (
-          <li key={r.recipeId} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
-            <a href={`#recipes/${r.recipeId}`} className="font-medium hover:text-accent hover:underline">
-              {r.name}
-            </a>
-            <span className="text-muted tabular-nums">{t('plan.history.entry', { n: r.times, date: formatDate(r.lastMadeOn) })}</span>
-          </li>
-        ))}
-      </ul>
-    </Disclose>
+    <Card title={t('plan.history.title')}>
+      {!data?.byRecipe?.length ? (
+        <Empty>{t('plan.nothing')}</Empty>
+      ) : (
+        <ul className="divide-y divide-line text-sm">
+          {data.byRecipe.map((r) => (
+            <li key={r.recipeId} className="flex flex-wrap items-center justify-between gap-2 py-2">
+              <a href={`#recipes/${r.recipeId}`} className="font-medium hover:text-accent hover:underline">
+                {r.name}
+              </a>
+              <span className="text-muted tabular-nums">{t('plan.history.entry', { n: r.times, date: formatDate(r.lastMadeOn) })}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }
 
@@ -682,28 +703,101 @@ function AddMeal({ preset, onClose }: { preset: { date: string; mealType: MealTy
   );
 }
 
-/** Recipes that would use up what is about to expire, so nothing gets thrown away. */
+/** Recipes that would use up what is about to expire, or specific ingredients the user wants to use. */
 function UseItUp() {
   const t = useT();
-  const { data } = useQuery({
-    queryKey: ['recipes', 'suggest'],
-    queryFn: () => api.get<Suggestions>('/recipes/suggest?withinDays=5&limit=3'),
+  const [withinDays, setWithinDays] = useState(5);
+  const [productsText, setProductsText] = useState('');
+  const [tag, setTag] = useState('');
+  const [ignoreDiet, setIgnoreDiet] = useState(false);
+  const [limit, setLimit] = useState(3);
+  const { data: recipes = [] } = useQuery({
+    queryKey: ['recipes', '', ''],
+    queryFn: () => api.get<RecipeSummary[]>('/recipes?search=&tag='),
   });
-  if (!data || data.expiring.length === 0) return null;
+  const tags = [...new Set(recipes.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
+
+  const params = new URLSearchParams({ withinDays: String(withinDays), limit: String(limit) });
+  for (const p of productsText
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean)) {
+    params.append('products', p);
+  }
+  if (tag) params.set('tag', tag);
+  if (ignoreDiet) params.set('ignoreDiet', 'true');
+
+  const query = `/recipes/suggest?${params.toString()}`;
+  const { data } = useQuery({
+    queryKey: ['recipes', 'suggest', query],
+    queryFn: () => api.get<Suggestions>(query),
+  });
+  const hasFilters = productsText.trim() !== '' || tag !== '' || ignoreDiet || withinDays !== 5 || limit !== 3;
+  if (!data || (data.expiring.length === 0 && !hasFilters)) return null;
 
   return (
-    <Accordion
-      summary={
-        <>
-          <ArrowsClockwise size={14} className="mr-1.5 inline text-accent" />
-          {t('plan.useUp.title')} <span className="font-normal text-muted">({data.expiring.map((e) => e.name).join(', ')})</span>
-        </>
+    <Card
+      title={
+        <span className="inline-flex flex-wrap items-center gap-1.5">
+          <ArrowsClockwise size={16} className="text-accent" />
+          {t('plan.useUp.title')}
+          {data.expiring.length > 0 && (
+            <span className="text-sm font-normal text-muted">({data.expiring.map((e) => e.name).join(', ')})</span>
+          )}
+        </span>
       }
     >
+      <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+        <Input
+          placeholder={t('plan.useUp.products')}
+          aria-label={t('plan.useUp.products')}
+          value={productsText}
+          onChange={(e) => setProductsText(e.target.value)}
+          className="h-9 min-w-44 flex-1"
+        />
+        <Select
+          aria-label={t('plan.useUp.days', { n: withinDays })}
+          value={withinDays}
+          onChange={(e) => setWithinDays(Number(e.target.value))}
+          className="h-9 text-xs"
+        >
+          {[3, 5, 7, 14].map((d) => (
+            <option key={d} value={d}>
+              {t('plan.useUp.days', { n: d })}
+            </option>
+          ))}
+        </Select>
+        {tags.length > 0 && (
+          <Select aria-label={t('plan.useUp.tag')} value={tag} onChange={(e) => setTag(e.target.value)} className="h-9 text-xs">
+            <option value="">{t('plan.useUp.tag')}</option>
+            {tags.map((tg) => (
+              <option key={tg} value={tg}>
+                {tg}
+              </option>
+            ))}
+          </Select>
+        )}
+        <Select aria-label="Limit" value={limit} onChange={(e) => setLimit(Number(e.target.value))} className="h-9 text-xs">
+          {[3, 6, 12].map((l) => (
+            <option key={l} value={l}>
+              {l}
+            </option>
+          ))}
+        </Select>
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-muted">
+          <input
+            type="checkbox"
+            checked={ignoreDiet}
+            onChange={(e) => setIgnoreDiet(e.target.checked)}
+            className="size-4 accent-(--accent)"
+          />
+          {t('plan.useUp.ignoreDiet')}
+        </label>
+      </div>
       {data.suggestions.length === 0 ? (
-        <p className="mt-2 text-sm text-muted">{t('plan.useUp.none')}</p>
+        <p className="text-sm text-muted">{t('plan.useUp.none')}</p>
       ) : (
-        <ul className="mt-3 space-y-2 text-sm">
+        <ul className="space-y-2 text-sm">
           {data.suggestions.map((s) => (
             <li key={s.recipeId}>
               <a href={`#recipes/${s.recipeId}`} className="font-medium hover:text-accent hover:underline">
@@ -718,6 +812,6 @@ function UseItUp() {
           ))}
         </ul>
       )}
-    </Accordion>
+    </Card>
   );
 }

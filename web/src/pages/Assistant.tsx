@@ -51,7 +51,7 @@ export function Assistant({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet title={t('assistant.title')} onClose={onClose}>
-      <div className="flex-1 space-y-3 overflow-y-auto p-5 text-sm" aria-live="polite">
+      <div className="space-y-3 py-2 text-sm" aria-live="polite">
         <p className="text-muted">{t('assistant.intro')}</p>
         {turns.map((turn, i) => (
           <div key={i} className={turn.role === 'user' ? 'ml-8 rounded-2xl bg-accent/15 p-3.5' : 'mr-8 rounded-2xl bg-surface-high p-3.5'}>
@@ -83,7 +83,7 @@ export function Assistant({ onClose }: { onClose: () => void }) {
         <div ref={endRef} />
       </div>
       <form
-        className="flex items-end gap-2 border-t-2 border-line px-5 py-3"
+        className="sticky bottom-0 -mx-5 mt-3 flex items-end gap-2 border-t-2 border-line bg-surface px-5 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send();

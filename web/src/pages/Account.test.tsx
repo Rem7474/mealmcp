@@ -48,6 +48,7 @@ describe('Account products', () => {
       'PATCH /products/4': { status: 200, body: {} },
     });
     renderApp(<Account user={user} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Products & equipment' }));
     await screen.findByRole('button', { name: 'Yoghurt' });
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Aisle' }), 'dairy');
     // The aisle chosen is sent, not the one the select still shows while the request is built.
