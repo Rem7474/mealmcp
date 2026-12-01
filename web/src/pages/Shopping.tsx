@@ -5,7 +5,7 @@ import { api, useAction } from '../api';
 import { addDays, currencySymbol, formatDay, formatMoney, formatQty, LOCATIONS, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
 import type { BudgetStatus, CatalogLookup, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
-import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
+import { Badge, Button, Card, Empty, Field, Input, Select, Sheet } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
 import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
@@ -55,13 +55,12 @@ export function Shopping() {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
   const groupBy: GroupBy = settings?.shoppingGroupBy ?? 'none';
   const { run, pending } = useAction();
-  const wide = useWide();
   const [form, setForm] = useState({ name: '', quantity: '', unit: '', nonFood: false });
   const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
-  const [range, setRange] = useState({ from: today(), to: addDays(today(), 6), includeLowStock: true });
   const [editingQty, setEditingQty] = useState<number | null>(null);
   const [typing, setTyping] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [complete, setComplete] = useState<{ location: Location | ''; store: string; total: string }>({
     location: '',
     store: '',
@@ -110,90 +109,56 @@ export function Shopping() {
     ).then(() => setComplete({ ...complete, store: '', total: '' }));
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-6">
       <ProductDatalist />
-      {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
-      {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
-      <div className="min-w-0 space-y-4">
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="mr-auto">
+      <div className="min-w-0 space-y-2.5 sm:space-y-4">
+        <div className="flex flex-wrap items-center gap-1.5 sm:items-end sm:gap-2">
+          <div className="mr-auto hidden sm:block">
             <h2 className="text-xl">{t('shopping.list.title')}</h2>
             <p className="text-sm text-muted">{t('shopping.list.toBuy', { n: open.length })}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
-            <Button onClick={() => setScanning(true)} className="max-sm:flex-1">
-              <Barcode size={16} />
-              {t('shopping.scan.button')}
-            </Button>
-            <Button onClick={() => setTyping(true)} className="max-sm:flex-1">
-              <ShoppingCart size={16} />
-              {t('purchase.button')}
-            </Button>
-            <Button disabled={pending} onClick={() => run(() => api.post('/shopping/generate', range))} className="max-sm:flex-1">
-              <ArrowsClockwise size={16} />
-              {t('shopping.generate.button')}
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-2.5 rounded-2xl bg-surface p-3.5">
-          <details open={wide || items.length === 0} className="group">
-            <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium text-muted lg:hidden">
-              {t('shopping.generate.title')}
-            </summary>
-            <div className="mt-2 flex flex-wrap items-center gap-2 lg:mt-0">
-              <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                <span className="text-sm text-muted">{t('shopping.generate.from')}</span>
-                <Input
-                  type="date"
-                  aria-label={t('shopping.generate.fromAria')}
-                  value={range.from}
-                  onChange={(e) => setRange({ ...range, from: e.target.value })}
-                  className="h-9 w-full min-w-0 sm:w-auto"
-                />
-                <span className="text-sm text-muted">{t('shopping.generate.to')}</span>
-                <Input
-                  type="date"
-                  aria-label={t('shopping.generate.toAria')}
-                  value={range.to}
-                  onChange={(e) => setRange({ ...range, to: e.target.value })}
-                  className="h-9 w-full min-w-0 sm:w-auto"
-                />
-              </div>
-              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:ml-1">
-                <input
-                  type="checkbox"
-                  className="size-4"
-                  checked={range.includeLowStock}
-                  onChange={(e) => setRange({ ...range, includeLowStock: e.target.checked })}
-                />
-                {t('shopping.generate.includeLowStock')}
-              </label>
-            </div>
-          </details>
-          <div
-            className="flex items-center gap-1.5 overflow-x-auto text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            role="group"
-            aria-label={t('shopping.group')}
+          <Button compact onClick={() => setScanning(true)} className="hidden lg:inline-flex">
+            <Barcode size={16} />
+            {t('shopping.scan.button')}
+          </Button>
+          <Button compact onClick={() => setTyping(true)} className="h-8 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-3.5 sm:text-sm">
+            <ShoppingCart size={15} />
+            {t('purchase.button')}
+          </Button>
+          <Button
+            compact
+            disabled={pending}
+            onClick={() => setGenerating(true)}
+            className="h-8 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-3.5 sm:text-sm"
           >
-            <span className="shrink-0 text-muted">{t('shopping.group')}</span>
-            {(['none', 'aisle', 'meal'] as const).map((mode) => (
-              <Button
-                key={mode}
-                variant={groupBy === mode ? 'active' : 'secondary'}
-                compact
-                aria-pressed={groupBy === mode}
-                onClick={() => run(() => api.put('/settings', { shoppingGroupBy: mode }))}
-              >
-                {t(`shopping.group.${mode}`)}
-              </Button>
-            ))}
-          </div>
+            <ArrowsClockwise size={15} />
+            {t('shopping.generate.button')}
+          </Button>
         </div>
 
-        <div className="space-y-2">
-          <form onSubmit={add} className="space-y-2 sm:flex sm:flex-wrap sm:gap-2 sm:space-y-0">
-            <div className="flex gap-2 sm:contents">
+        <div
+          className="flex items-center gap-1.5 overflow-x-auto text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          role="group"
+          aria-label={t('shopping.group')}
+        >
+          <span className="hidden shrink-0 text-xs text-muted sm:inline">{t('shopping.group')}</span>
+          {(['none', 'aisle', 'meal'] as const).map((mode) => (
+            <Button
+              key={mode}
+              variant={groupBy === mode ? 'active' : 'secondary'}
+              compact
+              aria-pressed={groupBy === mode}
+              onClick={() => run(() => api.put('/settings', { shoppingGroupBy: mode }))}
+              className="h-8 px-3 text-xs sm:h-9 sm:text-sm"
+            >
+              {t(`shopping.group.${mode}`)}
+            </Button>
+          ))}
+        </div>
+
+        <div className="space-y-1.5 sm:space-y-2">
+          <form onSubmit={add} className="space-y-1.5 sm:flex sm:flex-wrap sm:gap-2 sm:space-y-0">
+            <div className="flex gap-1.5 sm:contents">
               <Input
                 required
                 list={productListFor(form.name)}
@@ -201,7 +166,7 @@ export function Shopping() {
                 aria-label={t('shopping.list.item')}
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="h-11 min-w-0 flex-1 sm:h-9 sm:basis-40"
+                className="h-10 min-w-0 flex-1 sm:h-9 sm:basis-40"
               />
               {/* Adding is the everyday action: on phones its button sits right beside the item field. */}
               <Button
@@ -209,20 +174,20 @@ export function Shopping() {
                 variant="primary"
                 disabled={pending}
                 aria-label={t('common.add')}
-                className="max-sm:w-11 max-sm:px-0 sm:order-last"
+                className="max-sm:h-10 max-sm:w-10 max-sm:px-0 sm:order-last"
               >
                 <Plus size={16} />
                 <span className="max-sm:hidden">{t('common.add')}</span>
               </Button>
             </div>
-            <div className="flex flex-wrap gap-2 sm:contents">
+            <div className="flex flex-wrap gap-1.5 sm:contents">
               <Input
                 inputMode="decimal"
                 placeholder={t('common.qty')}
                 aria-label={t('common.quantity')}
                 value={form.quantity}
                 onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                className="h-10 w-16 sm:h-9 sm:w-20"
+                className="h-8 w-16 px-2.5 text-sm sm:h-9 sm:w-20 sm:px-3.5 sm:text-base"
               />
               <Input
                 list="unit-names"
@@ -230,7 +195,7 @@ export function Shopping() {
                 aria-label={t('common.unit')}
                 value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                className="h-10 w-20 sm:h-9 sm:w-24"
+                className="h-8 w-20 px-2.5 text-sm sm:h-9 sm:w-24 sm:px-3.5 sm:text-base"
               />
               <Button
                 type="button"
@@ -238,7 +203,7 @@ export function Shopping() {
                 aria-pressed={form.nonFood}
                 title={t('shopping.nonFood.toggleHint')}
                 onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
-                className="h-10 min-w-0 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-4"
+                className="h-8 min-w-0 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-4"
               >
                 {t('shopping.nonFood.toggle')}
               </Button>
@@ -512,11 +477,10 @@ export function Shopping() {
       </div>
 
       {/* Phones: sticky above the tab bar while scrolling long lists, with a thumb-reachable scan trigger. */}
-      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-3 rounded-2xl bg-surface-high px-4 py-2.5 shadow-lg lg:hidden">
+      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2.5 rounded-2xl bg-surface-high px-3.5 py-2 shadow-lg lg:hidden">
         <div className="min-w-0 flex-1">
-          <div className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</div>
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-xl leading-none font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</span>
+            <span className="text-lg leading-none font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</span>
             {items.length > 0 && (
               <span className={`text-xs tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
                 {basket.length}/{items.length}
@@ -530,8 +494,8 @@ export function Shopping() {
             </div>
           ) : null}
         </div>
-        <Button variant="primary" aria-label={t('shopping.scan.title')} onClick={() => setScanning(true)} className="shrink-0">
-          <Barcode size={18} />
+        <Button variant="primary" compact aria-label={t('shopping.scan.title')} onClick={() => setScanning(true)} className="shrink-0">
+          <Barcode size={16} />
           {t('shopping.scan.button')}
         </Button>
       </div>
@@ -580,7 +544,64 @@ export function Shopping() {
           ) : null}
         </Card>
       </aside>
+      {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
+      {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
+      {generating && <GenerateSheet onClose={() => setGenerating(false)} />}
     </div>
+  );
+}
+
+/** Modal sheet for generating the shopping list from the meal plan over a date range. */
+function GenerateSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const { run, pending } = useAction();
+  const [range, setRange] = useState({ from: today(), to: addDays(today(), 6), includeLowStock: true });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    await run(() => api.post('/shopping/generate', range));
+    onClose();
+  };
+
+  return (
+    <Sheet title={t('shopping.generate.title')} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-muted">{t('shopping.generate.help')}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t('shopping.generate.fromAria')}>
+            <Input
+              type="date"
+              aria-label={t('shopping.generate.fromAria')}
+              value={range.from}
+              onChange={(e) => setRange({ ...range, from: e.target.value })}
+              className="w-full"
+            />
+          </Field>
+          <Field label={t('shopping.generate.toAria')}>
+            <Input
+              type="date"
+              aria-label={t('shopping.generate.toAria')}
+              value={range.to}
+              onChange={(e) => setRange({ ...range, to: e.target.value })}
+              className="w-full"
+            />
+          </Field>
+        </div>
+        <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-high px-3.5 text-sm font-medium">
+          {t('shopping.generate.includeLowStock')}
+          <input
+            type="checkbox"
+            className="size-5"
+            checked={range.includeLowStock}
+            onChange={(e) => setRange({ ...range, includeLowStock: e.target.checked })}
+          />
+        </label>
+        <Button type="submit" variant="primary" disabled={pending} className="h-12 w-full text-base">
+          <ArrowsClockwise size={16} />
+          {t('shopping.generate.button')}
+        </Button>
+      </form>
+    </Sheet>
   );
 }
 
