@@ -257,12 +257,13 @@ describe('Shopping list', () => {
     }
   });
 
-  it('generates the list for the chosen days', async () => {
+  it('generates the list for the chosen days from the generate sheet', async () => {
     const { calls } = shoppingApi([], { 'POST /shopping/generate': { status: 200, body: {} } });
     renderApp(<Shopping />);
     await screen.findByText('The list is empty.');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Include low-stock products' }));
     await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include low-stock products' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Generate' }).at(-1)!);
     await waitFor(() => expect(calls.find((c) => c.path === '/shopping/generate')?.body).toMatchObject({ includeLowStock: false }));
   });
 

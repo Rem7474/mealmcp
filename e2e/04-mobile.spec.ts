@@ -31,22 +31,24 @@ test('shopping and stock fit mobile viewport without horizontal overflow (FR & n
   await page.addInitScript(() => localStorage.setItem('mealmcp.lang', 'fr'));
   await page.goto('/#shopping');
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Liste de courses' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Générer' })).toBeVisible();
   await expectNoHorizontalOverflow(page, 'shopping initial (fr 360px)');
 
-  // Open the generation details explicitly on mobile to verify date inputs do not overflow.
-  const details = page.locator('details').first();
-  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) {
-    await details.locator('summary').click();
-  }
-  await expectNoHorizontalOverflow(page, 'shopping with generate details open (fr 360px)');
+  // Open the Generate modal on mobile to verify date inputs do not overflow.
+  await page.getByRole('button', { name: 'Générer' }).click();
+  await expect(page.getByRole('dialog', { name: 'Générer depuis le planning' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'shopping generate sheet (fr 360px)');
+  await page.getByRole('button', { name: 'Fermer' }).click();
 
-  // Add a long-named item and check it off so the completion card renders.
+  // Add a long-named item and verify the list starts high enough to fit several rows without scrolling.
   await page.getByRole('textbox', { name: 'Article' }).fill('Crème liquide entière bio UHT 30% MG');
   await page.getByRole('textbox', { name: 'Quantité' }).fill('400');
   await page.getByRole('combobox', { name: 'Unité' }).fill('ml');
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  await expect(page.getByText('Crème liquide entière bio UHT 30% MG')).toBeVisible();
+  const addedItem = page.getByText('Crème liquide entière bio UHT 30% MG');
+  await expect(addedItem).toBeVisible();
+  const firstRowBox = await page.locator('ul li').first().boundingBox();
+  expect(firstRowBox?.y ?? 999, 'Shopping list should start well above the fold on mobile').toBeLessThan(280);
   await expectNoHorizontalOverflow(page, 'shopping with item (fr 360px)');
 
   await page.getByRole('checkbox', { name: 'Crème liquide entière bio UHT 30% MG' }).click();
