@@ -58,6 +58,12 @@
 html {
   color-scheme: dark;
 }
+/* Keep focused inputs clear of the fixed bottom tab bar on phones (WCAG 2.4.11). */
+@media (max-width: 639px) {
+  html {
+    scroll-padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
+  }
+}
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
