@@ -443,6 +443,8 @@ export const fr: Messages = {
   'stock.packSize': 'Taille d’une unité',
   'stock.alreadyOpened': 'Déjà ouvert',
   'stock.openedBadge': 'ouvert le {date}',
+  'stock.openedShort': 'Ouvert',
+  'stock.sealedShort': 'Fermé',
   'stock.removeShort': 'Retirer',
   'common.more': 'Plus',
   'stock.open': 'Ouvrir une unité',

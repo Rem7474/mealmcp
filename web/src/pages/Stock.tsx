@@ -162,10 +162,9 @@ export function Stock() {
       )}
       <div className="grid items-start gap-x-4 gap-y-6 lg:grid-cols-3">
         {LOCATIONS.map((location) => {
-          // What goes off first comes first; items without a date sink to the bottom.
-          const here = items
-            .filter((i) => i.location === location)
-            .sort((a, b) => (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'));
+          // Group multiple lots of the same product together; opened lots always surface before sealed ones.
+          const here = items.filter((i) => i.location === location);
+          const groups = groupStockByProduct(here);
           return (
             <section key={location}>
               <h2 className="mb-2 flex items-center gap-2 px-1 text-xl">
@@ -179,16 +178,26 @@ export function Stock() {
                   {stock.data ? t('stock.nothingHere') : ' '}
                 </p>
               ) : (
-                <ul className="divide-y divide-line rounded-2xl bg-surface px-3.5">
-                  {here.map((item) => (
-                    <StockRow
-                      key={item.id}
-                      item={item}
-                      selecting={selecting}
-                      selected={selected.has(item.id)}
-                      onToggle={() => toggleSelect(item.id)}
-                    />
-                  ))}
+                <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface px-3.5">
+                  {groups.map((group) =>
+                    group.length === 1 ? (
+                      <StockRow
+                        key={group[0]!.id}
+                        item={group[0]!}
+                        selecting={selecting}
+                        selected={selected.has(group[0]!.id)}
+                        onToggle={() => toggleSelect(group[0]!.id)}
+                      />
+                    ) : (
+                      <StockGroup
+                        key={`p-${group[0]!.productId}`}
+                        items={group}
+                        selecting={selecting}
+                        selected={selected}
+                        onToggle={toggleSelect}
+                      />
+                    ),
+                  )}
                 </ul>
               )}
             </section>
@@ -591,16 +600,89 @@ function DateKindSelect({ value, onChange }: { value: string; onChange: (value: 
   );
 }
 
+/** Groups lots of the same product inside a location, keeping opened lots first and urgent expiries on top. */
+function groupStockByProduct(items: StockItem[]): StockItem[][] {
+  const byProduct = new Map<number, StockItem[]>();
+  for (const item of items) {
+    const bucket = byProduct.get(item.productId);
+    if (bucket) bucket.push(item);
+    else byProduct.set(item.productId, [item]);
+  }
+  const sortLots = (a: StockItem, b: StockItem) =>
+    Number(b.opened) - Number(a.opened) || (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999') || a.id - b.id;
+  const groups = [...byProduct.values()].map((lots) => lots.sort(sortLots));
+  const earliest = (lots: StockItem[]) =>
+    lots.reduce((min, i) => ((i.expiresOn ?? '9999').localeCompare(min) < 0 ? (i.expiresOn ?? '9999') : min), '9999');
+  return groups.sort(
+    (a, b) =>
+      earliest(a).localeCompare(earliest(b)) ||
+      Number(b.some((i) => i.opened)) - Number(a.some((i) => i.opened)) ||
+      a[0]!.name.localeCompare(b[0]!.name),
+  );
+}
+
+/** Multiple lots of one product in the same location: one shared header, compact opened/sealed sub-rows. */
+function StockGroup({
+  items,
+  selecting,
+  selected,
+  onToggle,
+}: {
+  items: StockItem[];
+  selecting: boolean;
+  selected: Set<number>;
+  onToggle: (id: number) => void;
+}) {
+  const first = items[0]!;
+  const sameUnit = items.every((i) => !i.approximate && i.unit === first.unit);
+  const totalQty = sameUnit ? Math.round(items.reduce((sum, i) => sum + i.quantity, 0) * 1000) / 1000 : null;
+  const hasOpened = items.some((i) => i.opened);
+  const sharedBrand = items.every((i) => i.brand === first.brand) ? first.brand : null;
+  const sharedPrice = !items.some((i) => i.paidPer) ? first.pricePer?.main : null;
+
+  return (
+    <li className="py-2 text-sm">
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <span className="text-base font-medium wrap-break-word">{first.name}</span>
+          {sharedBrand && <span className="ml-1.5 text-xs font-normal text-muted">{sharedBrand}</span>}
+          {sharedPrice && <UnitPrice price={sharedPrice} className="ml-2 text-xs text-muted" />}
+        </div>
+        {totalQty !== null && (
+          <span className="shrink-0 text-xs font-medium text-muted tabular-nums">{formatQty(totalQty, first.unit)}</span>
+        )}
+      </div>
+      <ul className="space-y-1">
+        {items.map((item) => (
+          <StockRow
+            key={item.id}
+            item={item}
+            grouped
+            hasOpenedSibling={hasOpened}
+            selecting={selecting}
+            selected={selected.has(item.id)}
+            onToggle={() => onToggle(item.id)}
+          />
+        ))}
+      </ul>
+    </li>
+  );
+}
+
 function StockRow({
   item,
   selecting,
   selected,
   onToggle,
+  grouped = false,
+  hasOpenedSibling = false,
 }: {
   item: StockItem;
   selecting: boolean;
   selected: boolean;
   onToggle: () => void;
+  grouped?: boolean;
+  hasOpenedSibling?: boolean;
 }) {
   const t = useT();
   const { run } = useAction();
@@ -685,27 +767,63 @@ function StockRow({
     run: () => void run(() => api.del(`/stock/${item.id}`)),
   });
 
+  const fillRatio =
+    item.opened && !item.approximate && item.packSize !== null && item.packSize > 0
+      ? Math.max(0, Math.min(100, Math.round((item.quantity / item.packSize) * 100)))
+      : null;
+
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm">
+    <li
+      className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${
+        grouped
+          ? item.opened
+            ? 'rounded-xl border-l-2 border-accent bg-accent/8 py-1.5 pr-1 pl-2.5'
+            : 'rounded-xl border-l-2 border-line py-1.5 pr-1 pl-2.5'
+          : item.opened
+            ? '-mx-3.5 border-l-2 border-accent bg-accent/8 px-3.5 py-2'
+            : 'py-2'
+      }`}
+    >
       {selecting && (
         <input type="checkbox" aria-label={item.name} checked={selected} onChange={onToggle} className="size-4 accent-(--accent)" />
       )}
       {/* min-w keeps the name readable in a narrow column: the controls wrap to the next line instead of squeezing it. */}
-      <div className="flex min-w-32 flex-1 flex-wrap items-center gap-x-2">
-        <div className="font-medium order-1 text-base wrap-break-word">
-          {item.name}
-          {item.brand && <span className="ml-1.5 text-xs font-normal text-muted">{item.brand}</span>}
-        </div>
+      <div className="flex min-w-32 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {!grouped && (
+          <div className="order-1 text-base font-medium wrap-break-word">
+            {item.name}
+            {item.brand && <span className="ml-1.5 text-xs font-normal text-muted">{item.brand}</span>}
+          </div>
+        )}
+        {item.opened && (
+          <span className="order-1 inline-flex items-center gap-1.5">
+            <Badge tone="accent">{t('stock.openedShort')}</Badge>
+            {item.openedOn && <span className="text-xs text-accent">{t('stock.openedBadge', { date: formatDate(item.openedOn) })}</span>}
+          </span>
+        )}
+        {grouped && !item.opened && hasOpenedSibling && (
+          <span className="order-1">
+            <Badge>{t('stock.sealedShort')}</Badge>
+          </span>
+        )}
+        {grouped && item.brand && <span className="order-1 text-xs text-muted">{item.brand}</span>}
+        {fillRatio !== null && item.packSize !== null && (
+          <div className="order-3 flex basis-full items-center gap-2 text-xs text-muted tabular-nums">
+            <div className="h-1 w-16 overflow-hidden rounded-full bg-line" aria-hidden>
+              <div className="h-full rounded-full bg-accent" style={{ width: `${Math.max(4, fillRatio)}%` }} />
+            </div>
+            <span>
+              {formatQty(item.quantity, item.unit)} / {formatQty(item.packSize, item.unit)}
+            </span>
+          </div>
+        )}
         {item.note && <div className="order-3 basis-full text-xs text-muted">{item.note}</div>}
         {item.paidPer ? (
           <span className="order-3 basis-full text-xs text-muted">
             <UnitPrice price={item.paidPer.main} /> {t('price.paid')}
           </span>
         ) : (
-          item.pricePer && <UnitPrice price={item.pricePer.main} className="order-3 basis-full text-xs text-muted" />
-        )}
-        {item.opened && item.openedOn && (
-          <div className="order-3 basis-full text-xs text-accent">{t('stock.openedBadge', { date: formatDate(item.openedOn) })}</div>
+          !grouped && item.pricePer && <UnitPrice price={item.pricePer.main} className="order-3 basis-full text-xs text-muted" />
         )}
         {(item.frozenOn || item.thawedOn) && (
           <div className="order-3 basis-full text-xs text-accent">

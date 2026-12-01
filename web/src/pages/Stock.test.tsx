@@ -441,4 +441,69 @@ describe('Stock consume and waste summary', () => {
     const consume = calls.find((c) => c.method === 'POST' && c.path === '/stock/consume');
     expect(consume?.body).toEqual({ name: 'Flour', quantity: 250, unit: 'g' });
   });
+
+  it('groups opened and sealed lots of the same product with opened first, total, and remaining ratio', async () => {
+    const base = {
+      productId: 5,
+      name: 'Crème liquide',
+      category: 'dairy',
+      brand: null,
+      unitPrice: 0.435,
+      priceUnit: 'ml',
+      pricePer: { main: { cents: 435, per: 'l' }, alt: null },
+      paidPer: null,
+      unit: 'ml',
+      location: 'fridge',
+      expiresOn: null,
+      addedOn: '2026-11-20',
+      approximate: false,
+      frozen: false,
+      frozenOn: null,
+      thawed: false,
+      thawedOn: null,
+      dateKind: null,
+      printedExpiresOn: null,
+      expiryState: 'none',
+      note: null,
+    };
+    mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: { user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' } },
+      },
+      'GET /stock': {
+        status: 200,
+        body: [
+          { ...base, id: 1, quantity: 200, packSize: 200, packCount: 1, opened: false, openedOn: null },
+          { ...base, id: 2, quantity: 120, packSize: 200, packCount: null, opened: true, openedOn: '2026-11-24' },
+        ],
+      },
+      'GET /stock/alerts': { status: 200, body: { lowStock: [], opened: [], expiring: [], toDiscard: [] } },
+      'GET /products': { status: 200, body: [{ id: 5, name: 'Crème liquide', defaultUnit: 'ml', aliases: [], barcodes: [] }] },
+      'GET /waste': {
+        status: 200,
+        body: {
+          from: '2026-11-01',
+          to: '2026-12-01',
+          totalCostCents: 0,
+          itemsThrownAway: 0,
+          unpricedItems: 0,
+          byProduct: [],
+          byReason: [],
+          byMonth: [],
+        },
+      },
+    });
+
+    renderApp(<Stock />);
+    // Product name appears once in the shared group header, with combined total 320 ml.
+    expect(await screen.findAllByText('Crème liquide')).toHaveLength(1);
+    expect(screen.getByText('320 ml')).toBeInTheDocument();
+    expect(screen.getByText('120 ml / 200 ml')).toBeInTheDocument();
+
+    // Opened badge appears before Sealed badge in DOM order.
+    const opened = screen.getByText('Opened');
+    const sealed = screen.getByText('Sealed');
+    expect(opened.compareDocumentPosition(sealed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
