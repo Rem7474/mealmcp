@@ -361,8 +361,8 @@ describe('Shopping list', () => {
     renderApp(<Shopping />);
     expect(await screen.findByText('Tomato sauce')).toBeInTheDocument();
 
-    // Open the scan sheet from the sticky mobile bar / header.
-    await userEvent.click(screen.getAllByRole('button', { name: 'Scan' })[0]!);
+    // Open the scan sheet from the mobile FAB / desktop header.
+    await userEvent.click(screen.getAllByRole('button', { name: /Scan/ })[0]!);
     const barcode = screen.getByLabelText('Barcode');
     await userEvent.type(barcode, '3017620422003{Enter}');
     expect(await screen.findByText('On your list: Tomato sauce')).toBeInTheDocument();

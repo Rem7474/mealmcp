@@ -127,8 +127,8 @@ export function Shopping() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-6">
       <ProductDatalist />
-      <div className="min-w-0 space-y-3 sm:space-y-4">
-        <div className="flex flex-wrap items-center gap-2 sm:items-end">
+      <div className="min-w-0 space-y-2 sm:space-y-4">
+        <div className="flex flex-wrap items-center gap-1.5 sm:items-end sm:gap-2">
           <div className="mr-auto hidden sm:block">
             <h2 className="text-xl">{t('shopping.list.title')}</h2>
             <p className="text-sm text-muted">{t('shopping.list.toBuy', { n: open.length })}</p>
@@ -139,72 +139,54 @@ export function Shopping() {
               {t('shopping.scan.button')}
             </Button>
           )}
-          <Button compact onClick={() => setTyping(true)} className="flex-1 sm:flex-none">
-            <ShoppingCart size={16} aria-hidden="true" />
+          <Button compact onClick={() => setTyping(true)} className="h-9 flex-1 px-2.5 text-xs sm:flex-none sm:px-3.5 sm:text-sm">
+            <ShoppingCart size={15} aria-hidden="true" />
             {t('purchase.button')}
           </Button>
-          <Button compact disabled={pending} onClick={() => setGenerating(true)} className="flex-1 sm:flex-none">
-            <ArrowsClockwise size={16} aria-hidden="true" />
+          <Button
+            compact
+            disabled={pending}
+            onClick={() => setGenerating(true)}
+            className="h-9 flex-1 px-2.5 text-xs sm:flex-none sm:px-3.5 sm:text-sm"
+          >
+            <ArrowsClockwise size={15} aria-hidden="true" />
             {t('shopping.generate.button')}
           </Button>
         </div>
 
-        {/* Phones & tablets: in-flow summary card with clear labels instead of a sticky bar stacked over the tab bar. */}
+        {/* Phones & tablets: compact in-flow summary with clear labels instead of a sticky bar stacked over the tab bar. */}
         {!wide && (items.length > 0 || budget?.budgetCents) && (
-          <section aria-label={t('shopping.rail.toBuy')} className="rounded-2xl bg-surface px-3.5 py-3">
-            <div className="flex items-baseline justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</div>
-                <div className="mt-0.5 text-2xl leading-none font-semibold tracking-tight tabular-nums">
+          <section aria-label={t('shopping.rail.toBuy')} className="rounded-2xl bg-surface px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</span>
+                <span className="text-base leading-none font-semibold tracking-tight tabular-nums">
                   ≈ {formatMoney(totalCost, currency)}
-                </div>
+                </span>
               </div>
               {items.length > 0 && (
-                <div className="text-right">
-                  <div className="text-[11px] font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.basket')}</div>
-                  <div className={`mt-0.5 text-sm font-semibold tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
-                    {basket.length}/{items.length}
-                    {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
-                  </div>
-                </div>
+                <span className={`text-xs font-semibold tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
+                  {basket.length}/{items.length}
+                  {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
+                </span>
               )}
             </div>
-            {unpriced > 0 && <p className="mt-1 text-xs text-muted">{t('shopping.unpriced', { n: unpriced })}</p>}
+            {unpriced > 0 && <p className="mt-0.5 text-[11px] leading-tight text-muted">{t('shopping.unpriced', { n: unpriced })}</p>}
             {budget?.budgetCents ? (
               <>
-                <div className="mt-2 flex items-center justify-between text-xs text-muted tabular-nums">
+                <div className="mt-1 flex items-center justify-between text-xs text-muted tabular-nums">
                   <span>{t('shopping.rail.after')}</span>
                   <span className="font-medium text-ink">
                     ≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}
                   </span>
                 </div>
-                <div className="relative mt-1.5 flex h-1.5 overflow-hidden rounded-full bg-line">
-                  <div className="bg-accent" style={{ width: `${Math.min(100, (budget.spentCents / budget.budgetCents) * 100)}%` }} />
-                  <div className="bg-accent-700" style={{ width: `${Math.min(100, ((toBuy + inBasket) / budget.budgetCents) * 100)}%` }} />
-                </div>
+                <BudgetBar budget={budget} listTotal={totalCost} className="mt-1.5" />
               </>
             ) : null}
           </section>
         )}
 
-        {!wide && risks.length > 0 && (
-          <Card>
-            <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.waste.title')}</h3>
-            <ul className="mt-2 space-y-1.5 text-sm">
-              {risks.map((r) => (
-                <li key={r.stockId}>
-                  {t('shopping.waste.item', {
-                    name: r.name,
-                    qty: formatQty(r.quantity, r.unit),
-                    expires: formatDay(r.expiresOn),
-                    use: formatDay(r.nextUseOn),
-                    meal: r.nextUseMeal,
-                  })}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
+        {!wide && risks.length > 0 && <WasteRisksCard risks={risks} />}
 
         <form
           onSubmit={add}
@@ -216,7 +198,7 @@ export function Shopping() {
           }}
           className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:space-y-0"
         >
-          <div className="flex gap-2 sm:contents">
+          <div className="flex gap-1.5 sm:contents">
             <Input
               required
               list={productListFor(form.name)}
@@ -224,7 +206,7 @@ export function Shopping() {
               aria-label={t('shopping.list.item')}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="min-w-0 flex-1 sm:basis-40"
+              className="h-10 min-w-0 flex-1 sm:basis-40"
             />
             {/* Adding is the everyday action: on phones its button sits right beside the item field. */}
             <Button
@@ -232,7 +214,7 @@ export function Shopping() {
               variant="primary"
               disabled={pending}
               aria-label={t('common.add')}
-              className="max-sm:w-11 max-sm:px-0 sm:order-last"
+              className="max-sm:h-10 max-sm:w-10 max-sm:px-0 sm:order-last"
             >
               <Plus size={18} aria-hidden="true" />
               <span className="max-sm:hidden">{t('common.add')}</span>
@@ -271,12 +253,12 @@ export function Shopping() {
         </form>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-none">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-none">
             <span className="shrink-0 text-xs font-medium text-muted">{t('shopping.group')}</span>
             <div
               role="group"
               aria-label={t('shopping.group')}
-              className="inline-flex min-w-0 flex-1 items-center rounded-xl bg-surface p-1 sm:flex-none"
+              className="inline-flex min-w-0 flex-1 items-center rounded-xl bg-surface p-0.5 sm:flex-none sm:p-1"
             >
               {(
                 [
@@ -292,11 +274,11 @@ export function Shopping() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => run(() => api.put('/settings', { shoppingGroupBy: mode }))}
-                    className={`inline-flex min-h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors sm:min-h-8 sm:flex-none sm:px-3 sm:text-sm ${
+                    className={`inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors sm:min-h-8 sm:flex-none sm:gap-1.5 sm:px-3 sm:text-sm ${
                       active ? 'bg-accent/20 text-accent-soft' : 'text-muted hover:text-ink'
                     }`}
                   >
-                    <Icon size={15} aria-hidden="true" />
+                    <Icon size={14} aria-hidden="true" className="shrink-0" />
                     {t(`shopping.group.${mode}`)}
                   </button>
                 );
@@ -320,7 +302,7 @@ export function Shopping() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setFilter(mode)}
-                    className={`inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:min-h-8 sm:text-sm ${
+                    className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:min-h-8 sm:text-sm ${
                       active ? 'bg-accent/20 text-accent-soft' : 'bg-surface text-muted hover:bg-surface-high hover:text-ink'
                     }`}
                   >
@@ -593,7 +575,7 @@ export function Shopping() {
       {!wide && (
         <button
           type="button"
-          aria-label={t('shopping.scan.button')}
+          aria-label={t('shopping.scan.title')}
           title={t('shopping.scan.title')}
           onClick={() => setScanning(true)}
           className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 inline-flex h-14 cursor-pointer items-center gap-2 rounded-2xl bg-accent px-4 text-sm font-semibold text-accent-ink shadow-lg transition-transform active:scale-95 sm:bottom-6"
@@ -604,24 +586,7 @@ export function Shopping() {
       )}
       {wide && (
         <aside className="space-y-3 lg:pt-2">
-          {risks.length > 0 && (
-            <Card>
-              <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.waste.title')}</h3>
-              <ul className="mt-2 space-y-1.5 text-sm">
-                {risks.map((r) => (
-                  <li key={r.stockId}>
-                    {t('shopping.waste.item', {
-                      name: r.name,
-                      qty: formatQty(r.quantity, r.unit),
-                      expires: formatDay(r.expiresOn),
-                      use: formatDay(r.nextUseOn),
-                      meal: r.nextUseMeal,
-                    })}
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          )}
+          {risks.length > 0 && <WasteRisksCard risks={risks} />}
           <Card>
             <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</h3>
             <div className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</div>
@@ -640,18 +605,47 @@ export function Shopping() {
                 </div>
               ) : null}
             </dl>
-            {budget?.budgetCents ? (
-              <div className="relative mt-3 flex h-1.5 overflow-hidden rounded-full bg-line">
-                <div className="bg-accent" style={{ width: `${Math.min(100, (budget.spentCents / budget.budgetCents) * 100)}%` }} />
-                <div className="bg-accent-700" style={{ width: `${Math.min(100, ((toBuy + inBasket) / budget.budgetCents) * 100)}%` }} />
-              </div>
-            ) : null}
+            {budget?.budgetCents ? <BudgetBar budget={budget} listTotal={totalCost} className="mt-3" /> : null}
           </Card>
         </aside>
       )}
       {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
       {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
       {generating && <GenerateSheet onClose={() => setGenerating(false)} />}
+    </div>
+  );
+}
+
+/** Shared waste-risk warning card displayed in-flow on narrow viewports and in the side rail on wide screens. */
+function WasteRisksCard({ risks }: { risks: WasteRisk[] }) {
+  const t = useT();
+  return (
+    <Card>
+      <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.waste.title')}</h3>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {risks.map((r) => (
+          <li key={r.stockId}>
+            {t('shopping.waste.item', {
+              name: r.name,
+              qty: formatQty(r.quantity, r.unit),
+              expires: formatDay(r.expiresOn),
+              use: formatDay(r.nextUseOn),
+              meal: r.nextUseMeal,
+            })}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Stacked progress bar comparing month-to-date spending and the current shopping list against the monthly budget. */
+function BudgetBar({ budget, listTotal, className = '' }: { budget: BudgetStatus; listTotal: number; className?: string }) {
+  if (!budget.budgetCents) return null;
+  return (
+    <div className={`relative flex h-1.5 overflow-hidden rounded-full bg-line ${className}`}>
+      <div className="bg-accent" style={{ width: `${Math.min(100, (budget.spentCents / budget.budgetCents) * 100)}%` }} />
+      <div className="bg-accent-700" style={{ width: `${Math.min(100, (listTotal / budget.budgetCents) * 100)}%` }} />
     </div>
   );
 }
