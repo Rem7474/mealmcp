@@ -1,6 +1,7 @@
+import { Barcode } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '../i18n';
-import { Button } from '../ui';
+import { Button, Input } from '../ui';
 
 /** The part of the browser `BarcodeDetector` API used here (not in the TypeScript DOM library yet). */
 interface Detector {
@@ -89,5 +90,62 @@ export function CameraScan({ onCode, onClose }: { onCode: (code: string) => void
         {t('stock.scan.stop')}
       </Button>
     </div>
+  );
+}
+
+/** Shared barcode input + optional camera toggle + live camera viewfinder used in Stock and Shopping. */
+export function BarcodeField({
+  code,
+  camera,
+  autoFocus = false,
+  onCodeChange,
+  onLookup,
+  onToggleCamera,
+}: {
+  code: string;
+  camera: boolean;
+  autoFocus?: boolean;
+  onCodeChange: (code: string) => void;
+  onLookup: (code: string) => void;
+  onToggleCamera: (open: boolean) => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      <div className="min-w-0">
+        <span className="mb-1 block text-xs font-medium text-muted">{t('stock.barcode')}</span>
+        <div className="flex gap-2">
+          <Input
+            inputMode="numeric"
+            autoComplete="off"
+            autoFocus={autoFocus}
+            aria-label={t('stock.barcode')}
+            value={code}
+            onChange={(e) => onCodeChange(cleanCode(e.target.value))}
+            onBlur={(e) => onLookup(e.currentTarget.value)}
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || !isCode(code)) return;
+              e.preventDefault();
+              onLookup(code);
+            }}
+            className="w-full"
+          />
+          {canScan() && (
+            <Button aria-label={t('stock.scan.start')} title={t('stock.scan.start')} onClick={() => onToggleCamera(!camera)}>
+              <Barcode size={18} />
+            </Button>
+          )}
+        </div>
+      </div>
+      {camera && (
+        <CameraScan
+          onCode={(c) => {
+            onToggleCamera(false);
+            onLookup(c);
+          }}
+          onClose={() => onToggleCamera(false)}
+        />
+      )}
+    </>
   );
 }

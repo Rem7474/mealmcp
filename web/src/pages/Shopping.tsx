@@ -8,7 +8,7 @@ import type { BudgetStatus, CatalogLookup, HouseholdSettings, Location, Shopping
 import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
-import { CameraScan, canScan, cleanCode, isCode } from './Scan';
+import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
 import { AISLES, LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, usePriceOverview } from './shared';
 
 type GroupBy = NonNullable<HouseholdSettings['shoppingGroupBy']>;
@@ -723,40 +723,14 @@ function ShoppingScanSheet({ items, onClose }: { items: ShoppingItem[]; onClose:
   return (
     <Sheet title={t('shopping.scan.title')} onClose={onClose}>
       <div className="space-y-3">
-        <div className="min-w-0">
-          <span className="mb-1 block text-xs font-medium text-muted">{t('stock.barcode')}</span>
-          <div className="flex gap-2">
-            <Input
-              inputMode="numeric"
-              autoComplete="off"
-              autoFocus={!camera}
-              aria-label={t('stock.barcode')}
-              value={code}
-              onChange={(e) => setCode(cleanCode(e.target.value))}
-              onBlur={(e) => void lookup(e.currentTarget.value)}
-              onKeyDown={(e) => {
-                if (e.key !== 'Enter' || !isCode(code)) return;
-                e.preventDefault();
-                void lookup(code);
-              }}
-              className="w-full"
-            />
-            {canScan() && (
-              <Button aria-label={t('stock.scan.start')} title={t('stock.scan.start')} onClick={() => setCamera((c) => !c)}>
-                <Barcode size={18} />
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {camera && (
-          <CameraScan
-            onCode={(c) => {
-              void lookup(c);
-            }}
-            onClose={() => setCamera(false)}
-          />
-        )}
+        <BarcodeField
+          code={code}
+          camera={camera}
+          autoFocus={!camera}
+          onCodeChange={setCode}
+          onLookup={(c) => void lookup(c)}
+          onToggleCamera={setCamera}
+        />
 
         {looking && <p className="text-sm text-muted">{t('stock.scan.looking')}</p>}
 

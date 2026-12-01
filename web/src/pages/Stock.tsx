@@ -1,4 +1,4 @@
-import { Barcode, CheckSquare, MagnifyingGlass, Minus, Package, Plus, Snowflake, Thermometer } from '@phosphor-icons/react';
+import { CheckSquare, MagnifyingGlass, Minus, Package, Plus, Snowflake, Thermometer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
@@ -8,7 +8,7 @@ import type { CatalogLookup, CatalogSearchHit, Location, StockAlerts, StockItem,
 import { type ActionItem, ActionPopover, Badge, Button, Card, Empty, Fab, Field, Input, Select, Sheet, Tabs, useWide } from '../ui';
 import { confirmation } from '../undo';
 import { ProductSheet } from './ProductSheet';
-import { CameraScan, canScan, cleanCode, isCode } from './Scan';
+import { BarcodeField, cleanCode, isCode } from './Scan';
 import { StarterStockCard } from './Starter';
 import { LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, useProducts } from './shared';
 
@@ -365,39 +365,7 @@ function AddForm() {
       {open && (
         <Sheet title={t('stock.add.title')} onClose={() => setOpen(false)}>
           <form onSubmit={submit} className="space-y-3">
-            <div className="min-w-0">
-              <span className="mb-1 block text-xs font-medium text-muted">{t('stock.barcode')}</span>
-              <div className="flex gap-2">
-                <Input
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-label={t('stock.barcode')}
-                  value={code}
-                  onChange={(e) => setCode(cleanCode(e.target.value))}
-                  onBlur={(e) => void lookup(e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || !isCode(code)) return;
-                    e.preventDefault();
-                    void lookup(code);
-                  }}
-                  className="w-full"
-                />
-                {canScan() && (
-                  <Button aria-label={t('stock.scan.start')} title={t('stock.scan.start')} onClick={() => setCamera((c) => !c)}>
-                    <Barcode size={18} />
-                  </Button>
-                )}
-              </div>
-            </div>
-            {camera && (
-              <CameraScan
-                onCode={(c) => {
-                  setCamera(false);
-                  void lookup(c);
-                }}
-                onClose={() => setCamera(false)}
-              />
-            )}
+            <BarcodeField code={code} camera={camera} onCodeChange={setCode} onLookup={(c) => void lookup(c)} onToggleCamera={setCamera} />
             {looking && <p className="text-sm text-muted">{t('stock.scan.looking')}</p>}
             {scan && !looking && (
               <div role="status" className="space-y-1.5 text-sm text-muted">
