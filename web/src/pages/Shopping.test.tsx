@@ -307,4 +307,77 @@ describe('Shopping list', () => {
       }),
     );
   });
+
+  it('scans a barcode to tick off a matching shopping item with its price, or adds an extra item to the basket', async () => {
+    const { calls } = shoppingApi([item(1, 'Tomato sauce', { productId: 3, quantity: 400, unit: 'g' })], {
+      'GET /catalog/products/3017620422003?lang=en': {
+        status: 200,
+        body: {
+          code: '3017620422003',
+          known: null,
+          hit: {
+            code: '3017620422003',
+            name: 'Tomato sauce',
+            genericName: null,
+            brand: 'Panzani',
+            brands: 'Panzani',
+            packSize: { size: 400, unit: 'g', count: 1 },
+          },
+          suggestions: [],
+        },
+      },
+      'GET /catalog/products/3228857000166?lang=en': {
+        status: 200,
+        body: {
+          code: '3228857000166',
+          known: null,
+          hit: {
+            code: '3228857000166',
+            name: 'Brioche',
+            genericName: null,
+            brand: 'Harry’s',
+            brands: 'Harry’s',
+            packSize: { size: 500, unit: 'g', count: 1 },
+          },
+          suggestions: [],
+        },
+      },
+      'PATCH /shopping/1': { status: 200, body: {} },
+      'PATCH /products/3': { status: 200, body: {} },
+      'POST /shopping': { status: 201, body: item(9, 'Brioche', { productId: 9, quantity: 500, unit: 'g' }) },
+      'PATCH /shopping/9': { status: 200, body: {} },
+      'PATCH /products/9': { status: 200, body: {} },
+    });
+
+    renderApp(<Shopping />);
+    expect(await screen.findByText('Tomato sauce')).toBeInTheDocument();
+
+    // Open the scan sheet from the sticky mobile bar / header.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Scan' })[0]!);
+    const barcode = screen.getByLabelText('Barcode');
+    await userEvent.type(barcode, '3017620422003{Enter}');
+    expect(await screen.findByText('On your list: Tomato sauce')).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('0.00'), '2,15');
+    await userEvent.click(screen.getByRole('button', { name: 'Put in basket' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path === '/shopping/1')?.body).toEqual({ checked: true, price: 2.15 }),
+    );
+    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/3')?.body).toEqual({ barcode: '3017620422003' });
+
+    // Scan an extra item not on the list: adds it and ticks it off straight into the basket.
+    await userEvent.type(screen.getByLabelText('Barcode'), '3228857000166{Enter}');
+    expect(await screen.findByText(/Found in the catalogue: Brioche/)).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('0.00'), '3,40');
+    await userEvent.click(screen.getByRole('button', { name: 'Add to basket' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/shopping')?.body).toEqual({
+        name: 'Brioche',
+        quantity: 500,
+        unit: 'g',
+      }),
+    );
+    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/shopping/9')?.body).toEqual({ checked: true, price: 3.4 });
+  });
 });

@@ -1,13 +1,14 @@
-import { ArrowsClockwise, Basket, Package, Plus, ShoppingCart, X } from '@phosphor-icons/react';
+import { ArrowsClockwise, Barcode, Basket, Package, Plus, ShoppingCart, X } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
 import { addDays, currencySymbol, formatDay, formatMoney, formatQty, LOCATIONS, MEALS, today } from '../format';
-import { type MessageKey, useI18n, useT } from '../i18n';
-import type { BudgetStatus, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
-import { Badge, Button, Card, Empty, Input, Select } from '../ui';
-import { deferDelete, usePendingKey } from '../undo';
+import { locale, type MessageKey, useI18n, useT } from '../i18n';
+import type { BudgetStatus, CatalogLookup, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
+import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
+import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
+import { CameraScan, canScan, cleanCode, isCode } from './Scan';
 import { AISLES, LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, usePriceOverview } from './shared';
 
 type GroupBy = NonNullable<HouseholdSettings['shoppingGroupBy']>;
@@ -54,11 +55,13 @@ export function Shopping() {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
   const groupBy: GroupBy = settings?.shoppingGroupBy ?? 'none';
   const { run, pending } = useAction();
+  const wide = useWide();
   const [form, setForm] = useState({ name: '', quantity: '', unit: '', nonFood: false });
   const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
   const [range, setRange] = useState({ from: today(), to: addDays(today(), 6), includeLowStock: true });
   const [editingQty, setEditingQty] = useState<number | null>(null);
   const [typing, setTyping] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [complete, setComplete] = useState<{ location: Location | ''; store: string; total: string }>({
     location: '',
     store: '',
@@ -110,52 +113,70 @@ export function Shopping() {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
       <ProductDatalist />
       {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
+      {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
       <div className="min-w-0 space-y-4">
         <div className="flex flex-wrap items-end gap-2">
           <div className="mr-auto">
             <h2 className="text-xl">{t('shopping.list.title')}</h2>
             <p className="text-sm text-muted">{t('shopping.list.toBuy', { n: open.length })}</p>
           </div>
-          <Button onClick={() => setTyping(true)}>
-            <ShoppingCart size={16} />
-            {t('purchase.button')}
-          </Button>
-          <Button disabled={pending} onClick={() => run(() => api.post('/shopping/generate', range))}>
-            <ArrowsClockwise size={16} />
-            {t('shopping.generate.button')}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 max-sm:w-full">
+            <Button onClick={() => setScanning(true)} className="max-sm:flex-1">
+              <Barcode size={16} />
+              {t('shopping.scan.button')}
+            </Button>
+            <Button onClick={() => setTyping(true)} className="max-sm:flex-1">
+              <ShoppingCart size={16} />
+              {t('purchase.button')}
+            </Button>
+            <Button disabled={pending} onClick={() => run(() => api.post('/shopping/generate', range))} className="max-sm:flex-1">
+              <ArrowsClockwise size={16} />
+              {t('shopping.generate.button')}
+            </Button>
+          </div>
         </div>
 
         <div className="space-y-2.5 rounded-2xl bg-surface p-3.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-muted">{t('shopping.generate.from')}</span>
-            <Input
-              type="date"
-              aria-label={t('shopping.generate.fromAria')}
-              value={range.from}
-              onChange={(e) => setRange({ ...range, from: e.target.value })}
-              className="h-9"
-            />
-            <span className="text-sm text-muted">{t('shopping.generate.to')}</span>
-            <Input
-              type="date"
-              aria-label={t('shopping.generate.toAria')}
-              value={range.to}
-              onChange={(e) => setRange({ ...range, to: e.target.value })}
-              className="h-9"
-            />
-            <label className="ml-1 flex cursor-pointer items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="size-4"
-                checked={range.includeLowStock}
-                onChange={(e) => setRange({ ...range, includeLowStock: e.target.checked })}
-              />
-              {t('shopping.generate.includeLowStock')}
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label={t('shopping.group')}>
-            <span className="text-muted">{t('shopping.group')}</span>
+          <details open={wide || items.length === 0} className="group">
+            <summary className="flex min-h-10 cursor-pointer items-center text-sm font-medium text-muted lg:hidden">
+              {t('shopping.generate.title')}
+            </summary>
+            <div className="mt-2 flex flex-wrap items-center gap-2 lg:mt-0">
+              <div className="grid w-full grid-cols-[auto_1fr_auto_1fr] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                <span className="text-sm text-muted">{t('shopping.generate.from')}</span>
+                <Input
+                  type="date"
+                  aria-label={t('shopping.generate.fromAria')}
+                  value={range.from}
+                  onChange={(e) => setRange({ ...range, from: e.target.value })}
+                  className="h-9 min-w-0"
+                />
+                <span className="text-sm text-muted">{t('shopping.generate.to')}</span>
+                <Input
+                  type="date"
+                  aria-label={t('shopping.generate.toAria')}
+                  value={range.to}
+                  onChange={(e) => setRange({ ...range, to: e.target.value })}
+                  className="h-9 min-w-0"
+                />
+              </div>
+              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:ml-1">
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  checked={range.includeLowStock}
+                  onChange={(e) => setRange({ ...range, includeLowStock: e.target.checked })}
+                />
+                {t('shopping.generate.includeLowStock')}
+              </label>
+            </div>
+          </details>
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="group"
+            aria-label={t('shopping.group')}
+          >
+            <span className="shrink-0 text-muted">{t('shopping.group')}</span>
             {(['none', 'aisle', 'meal'] as const).map((mode) => (
               <Button
                 key={mode}
@@ -171,47 +192,57 @@ export function Shopping() {
         </div>
 
         <div className="space-y-2">
-          <form onSubmit={add} className="flex flex-wrap gap-2">
-            <Input
-              required
-              list="product-names"
-              placeholder={t('shopping.list.item')}
-              aria-label={t('shopping.list.item')}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="h-11 flex-1 basis-40 sm:h-9"
-            />
-            <Input
-              inputMode="decimal"
-              placeholder={t('common.qty')}
-              aria-label={t('common.quantity')}
-              value={form.quantity}
-              onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-              className="h-11 w-16 sm:h-9 sm:w-20"
-            />
-            <Input
-              list="unit-names"
-              placeholder={t('common.unit')}
-              aria-label={t('common.unit')}
-              value={form.unit}
-              onChange={(e) => setForm({ ...form, unit: e.target.value })}
-              className="w-16 sm:w-24"
-            />
-            <Button
-              type="button"
-              variant={form.nonFood ? 'active' : 'secondary'}
-              aria-pressed={form.nonFood}
-              title={t('shopping.nonFood.toggleHint')}
-              onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
-              className="h-11 text-xs sm:h-9"
-            >
-              {t('shopping.nonFood.toggle')}
-            </Button>
-            {/* Adding is the everyday action: the form stays open, and on phones its button is just the icon. */}
-            <Button type="submit" variant="primary" disabled={pending} aria-label={t('common.add')} className="max-sm:w-11 max-sm:px-0">
-              <Plus size={16} />
-              <span className="max-sm:hidden">{t('common.add')}</span>
-            </Button>
+          <form onSubmit={add} className="space-y-2 sm:flex sm:flex-wrap sm:gap-2 sm:space-y-0">
+            <div className="flex gap-2 sm:contents">
+              <Input
+                required
+                list="product-names"
+                placeholder={t('shopping.list.item')}
+                aria-label={t('shopping.list.item')}
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                className="h-11 min-w-0 flex-1 sm:h-9 sm:basis-40"
+              />
+              {/* Adding is the everyday action: on phones its button sits right beside the item field. */}
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={pending}
+                aria-label={t('common.add')}
+                className="max-sm:w-11 max-sm:px-0 sm:order-last"
+              >
+                <Plus size={16} />
+                <span className="max-sm:hidden">{t('common.add')}</span>
+              </Button>
+            </div>
+            <div className="flex gap-2 sm:contents">
+              <Input
+                inputMode="decimal"
+                placeholder={t('common.qty')}
+                aria-label={t('common.quantity')}
+                value={form.quantity}
+                onChange={(e) => setForm({ ...form, quantity: e.target.value })}
+                className="h-10 w-20 sm:h-9"
+              />
+              <Input
+                list="unit-names"
+                placeholder={t('common.unit')}
+                aria-label={t('common.unit')}
+                value={form.unit}
+                onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                className="h-10 w-24 sm:h-9"
+              />
+              <Button
+                type="button"
+                variant={form.nonFood ? 'active' : 'secondary'}
+                aria-pressed={form.nonFood}
+                title={t('shopping.nonFood.toggleHint')}
+                onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
+                className="h-10 flex-1 text-xs sm:h-9 sm:flex-none"
+              >
+                {t('shopping.nonFood.toggle')}
+              </Button>
+            </div>
           </form>
           {nonFoodCount > 0 && (
             <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label={t('shopping.filter')}>
@@ -248,8 +279,8 @@ export function Shopping() {
                   {[...g.items]
                     .sort((a, b) => Number(a.checked) - Number(b.checked))
                     .map((item) => (
-                      <li key={item.id} className="relative flex items-center gap-x-2 px-2 py-1 hover:bg-ink/5 sm:gap-x-3">
-                        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-3">
+                      <li key={item.id} className="relative flex items-center gap-x-1.5 px-2 py-1.5 hover:bg-ink/5 sm:gap-x-3 sm:py-1">
+                        <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                           <input
                             id={`shop-item-${item.id}`}
                             type="checkbox"
@@ -398,7 +429,7 @@ export function Shopping() {
                           aria-label={t('shopping.price', { name: item.name })}
                           onBlur={(e) => savePrice(item, e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                          className="h-8 w-[5.75rem] shrink-0 border-transparent bg-transparent px-1 text-right text-sm text-muted tabular-nums placeholder:text-muted/60 hover:border-control focus:border-accent focus:bg-surface focus:text-ink sm:w-24 sm:px-2"
+                          className="h-9 w-[4.75rem] shrink-0 border-transparent bg-transparent px-1 text-right text-sm text-muted tabular-nums placeholder:text-muted/60 hover:border-control focus:border-accent focus:bg-surface focus:text-ink sm:h-8 sm:w-24 sm:px-2"
                         />
                         <Button
                           variant="ghost"
@@ -429,18 +460,21 @@ export function Shopping() {
 
         {basket.length > 0 && (
           <Card>
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <Basket size={20} className="text-accent" />
-              <span>
-                {trackedBasketCount > 0
-                  ? t('shopping.complete.text', { n: basket.length })
-                  : t('shopping.complete.nonFoodOnly', { n: basket.length })}
-              </span>
+            <div className="grid grid-cols-1 gap-2.5 text-sm sm:flex sm:flex-wrap sm:items-center sm:gap-2">
+              <div className="flex items-center gap-2">
+                <Basket size={20} className="shrink-0 text-accent" />
+                <span>
+                  {trackedBasketCount > 0
+                    ? t('shopping.complete.text', { n: basket.length })
+                    : t('shopping.complete.nonFoodOnly', { n: basket.length })}
+                </span>
+              </div>
               {trackedBasketCount > 0 && (
                 <Select
                   aria-label={t('location.label')}
                   value={complete.location}
                   onChange={(e) => setComplete({ ...complete, location: e.target.value as Location | '' })}
+                  className="w-full sm:w-auto"
                 >
                   <option value="">{t('shopping.complete.eachPlace')}</option>
                   {LOCATIONS.map((value) => (
@@ -450,23 +484,25 @@ export function Shopping() {
                   ))}
                 </Select>
               )}
-              <Input
-                placeholder={t('shopping.complete.store')}
-                aria-label={t('shopping.complete.store')}
-                value={complete.store}
-                onChange={(e) => setComplete({ ...complete, store: e.target.value })}
-                className="w-40"
-              />
-              <span className="flex-1" />
-              <Input
-                inputMode="decimal"
-                placeholder={t('shopping.complete.total')}
-                aria-label={t('shopping.complete.total')}
-                value={complete.total}
-                onChange={(e) => setComplete({ ...complete, total: e.target.value })}
-                className="w-44"
-              />
-              <Button variant="primary" disabled={pending} onClick={finish}>
+              <div className="grid grid-cols-2 gap-2 sm:contents">
+                <Input
+                  placeholder={t('shopping.complete.store')}
+                  aria-label={t('shopping.complete.store')}
+                  value={complete.store}
+                  onChange={(e) => setComplete({ ...complete, store: e.target.value })}
+                  className="w-full sm:w-40"
+                />
+                <span className="hidden flex-1 sm:inline" />
+                <Input
+                  inputMode="decimal"
+                  placeholder={t('shopping.complete.total')}
+                  aria-label={t('shopping.complete.total')}
+                  value={complete.total}
+                  onChange={(e) => setComplete({ ...complete, total: e.target.value })}
+                  className="w-full sm:w-44"
+                />
+              </div>
+              <Button variant="primary" disabled={pending} onClick={finish} className="w-full sm:w-auto">
                 <Package size={16} />
                 {t('shopping.complete.button')}
               </Button>
@@ -475,21 +511,29 @@ export function Shopping() {
         )}
       </div>
 
-      {/* Phones: sticky above the tab bar while scrolling long lists, and resting cleanly below short ones. */}
-      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex items-center justify-between gap-3 rounded-2xl bg-surface-high px-4 py-3 shadow-lg lg:hidden">
-        <div>
+      {/* Phones: sticky above the tab bar while scrolling long lists, with a thumb-reachable scan trigger. */}
+      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-3 rounded-2xl bg-surface-high px-4 py-2.5 shadow-lg lg:hidden">
+        <div className="min-w-0 flex-1">
           <div className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</div>
-          <div className="font-semibold tracking-tight text-2xl leading-none tabular-nums">≈ {formatMoney(totalCost, currency)}</div>
-        </div>
-        <div className="text-right text-sm text-muted tabular-nums">
-          {items.length > 0 && (
-            <div className={basket.length > 0 ? 'text-herb' : ''}>
-              {basket.length}/{items.length}
-              {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-xl leading-none font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</span>
+            {items.length > 0 && (
+              <span className={`text-xs tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
+                {basket.length}/{items.length}
+                {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
+              </span>
+            )}
+          </div>
+          {budget?.budgetCents ? (
+            <div className="mt-0.5 text-xs text-muted tabular-nums">
+              ≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}
             </div>
-          )}
-          {budget?.budgetCents ? <div>≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}</div> : null}
+          ) : null}
         </div>
+        <Button variant="primary" aria-label={t('shopping.scan.title')} onClick={() => setScanning(true)} className="shrink-0">
+          <Barcode size={18} />
+          {t('shopping.scan.button')}
+        </Button>
       </div>
       <aside className="space-y-3 max-lg:hidden lg:pt-2">
         {risks.length > 0 && (
@@ -537,5 +581,252 @@ export function Shopping() {
         </Card>
       </aside>
     </div>
+  );
+}
+
+/**
+ * Scan-while-shopping sheet: reads a barcode via camera or keyboard, matches it against the current
+ * shopping list to tick it off with its shelf price, or adds an extra item straight into the basket.
+ */
+function ShoppingScanSheet({ items, onClose }: { items: ShoppingItem[]; onClose: () => void }) {
+  const t = useT();
+  const currency = useCurrency();
+  const { run, pending } = useAction();
+  const [code, setCode] = useState('');
+  const [camera, setCamera] = useState(() => canScan());
+  const [looking, setLooking] = useState(false);
+  const [scan, setScan] = useState<{
+    code: string;
+    note: 'known' | 'found' | 'unknown' | 'offline';
+    knownProductId: number | null;
+    brand?: string;
+    names: string[];
+    match: ShoppingItem | null;
+  } | null>(null);
+  const [name, setName] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+  const [price, setPrice] = useState('');
+
+  /** Finds an existing shopping line matching the looked-up product, preferring unchecked lines first. */
+  const findMatch = (found: CatalogLookup, candidateNames: string[]): ShoppingItem | null => {
+    const ordered = [...items].sort((a, b) => Number(a.checked) - Number(b.checked));
+    if (found.known) {
+      const byId = ordered.find((i) => i.productId === found.known!.productId);
+      if (byId) return byId;
+    }
+    const lower = new Set(candidateNames.map((n) => n.trim().toLowerCase()));
+    return ordered.find((i) => lower.has(i.name.trim().toLowerCase())) ?? null;
+  };
+
+  const lookup = async (raw: string) => {
+    const next = cleanCode(raw);
+    setCode(next);
+    if (!isCode(next) || scan?.code === next) return;
+    setCamera(false);
+    setLooking(true);
+    try {
+      const found = await api.get<CatalogLookup>(`/catalog/products/${next}?lang=${locale().slice(0, 2)}`);
+      const size = found.known ? { size: found.known.packSize, unit: found.known.unit } : found.hit?.packSize;
+      const names = [
+        ...new Set(
+          [found.known?.productName, ...found.suggestions.map((p) => p.name), found.hit?.name, found.hit?.genericName].filter(
+            (n): n is string => !!n,
+          ),
+        ),
+      ];
+      const match = findMatch(found, names);
+      setName(match?.name ?? names[0] ?? '');
+      if (match) {
+        setQuantity(match.quantity !== null ? String(match.quantity) : size?.size ? String(size.size) : '');
+        setUnit(match.unit || size?.unit || '');
+        setPrice(match.priceCents !== null ? String(match.priceCents / 100) : '');
+      } else {
+        setQuantity(size?.size ? String(size.size) : '1');
+        setUnit(size?.unit ?? '');
+        setPrice('');
+      }
+      setScan({
+        code: next,
+        note: found.known ? 'known' : found.hit ? 'found' : 'unknown',
+        knownProductId: found.known?.productId ?? null,
+        brand: found.hit?.brand ?? undefined,
+        names: match || found.known ? [] : names,
+        match,
+      });
+    } catch {
+      setName('');
+      setQuantity('1');
+      setUnit('');
+      setPrice('');
+      setScan({ code: next, note: 'offline', knownProductId: null, names: [], match: null });
+    } finally {
+      setLooking(false);
+    }
+  };
+
+  const resetForNext = () => {
+    setCode('');
+    setScan(null);
+    setName('');
+    setQuantity('');
+    setUnit('');
+    setPrice('');
+    setCamera(canScan());
+  };
+
+  const confirm = async (e: FormEvent) => {
+    e.preventDefault();
+    const parsedPrice = price.trim() === '' ? null : parseQty(price);
+    const validPrice = parsedPrice !== null && parsedPrice !== undefined && !Number.isNaN(parsedPrice) && parsedPrice >= 0;
+    const parsedQty = parseQty(quantity);
+    const validQty = parsedQty !== undefined && !Number.isNaN(parsedQty) && parsedQty > 0;
+
+    if (scan?.match) {
+      const m = scan.match;
+      await run(async () => {
+        await api.patch(`/shopping/${m.id}`, {
+          checked: true,
+          ...(validPrice ? { price: parsedPrice } : {}),
+          ...(validQty && parsedQty !== m.quantity ? { quantity: parsedQty } : {}),
+        });
+        if (isCode(code) && !scan.knownProductId) {
+          await api.patch(`/products/${m.productId}`, { barcode: code }).catch(() => {});
+        }
+      });
+      confirmation(t('shopping.scan.checkedToast', { name: m.name }));
+      resetForNext();
+      return;
+    }
+
+    if (!name.trim()) return;
+    await run(async () => {
+      const created = await api.post<ShoppingItem>('/shopping', {
+        name: name.trim(),
+        quantity: validQty ? parsedQty : null,
+        unit: unit.trim() || undefined,
+      });
+      if (created?.id) {
+        await api.patch(`/shopping/${created.id}`, {
+          checked: true,
+          ...(validPrice ? { price: parsedPrice } : {}),
+        });
+      }
+      if (created?.productId && isCode(code) && !scan?.knownProductId) {
+        await api.patch(`/products/${created.productId}`, { barcode: code }).catch(() => {});
+      }
+    });
+    confirmation(t('shopping.scan.addedToast', { name: name.trim() }));
+    resetForNext();
+  };
+
+  return (
+    <Sheet title={t('shopping.scan.title')} onClose={onClose}>
+      <div className="space-y-3">
+        <div className="min-w-0">
+          <span className="mb-1 block text-xs font-medium text-muted">{t('stock.barcode')}</span>
+          <div className="flex gap-2">
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              autoFocus={!camera}
+              aria-label={t('stock.barcode')}
+              value={code}
+              onChange={(e) => setCode(cleanCode(e.target.value))}
+              onBlur={(e) => void lookup(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || !isCode(code)) return;
+                e.preventDefault();
+                void lookup(code);
+              }}
+              className="w-full"
+            />
+            {canScan() && (
+              <Button aria-label={t('stock.scan.start')} title={t('stock.scan.start')} onClick={() => setCamera((c) => !c)}>
+                <Barcode size={18} />
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {camera && (
+          <CameraScan
+            onCode={(c) => {
+              void lookup(c);
+            }}
+            onClose={() => setCamera(false)}
+          />
+        )}
+
+        {looking && <p className="text-sm text-muted">{t('stock.scan.looking')}</p>}
+
+        {scan && !looking && (
+          <form onSubmit={confirm} className="space-y-3">
+            <div role="status" className="rounded-xl bg-surface-high px-3.5 py-2.5 text-sm">
+              {scan.match ? (
+                <p className="font-medium text-herb">
+                  {scan.match.checked
+                    ? t('shopping.scan.alreadyInBasket', { name: scan.match.name })
+                    : t('shopping.scan.matched', { name: scan.match.name })}
+                </p>
+              ) : (
+                <p className="text-muted">
+                  {scan.note === 'known' && t('stock.scan.known', { name })}
+                  {scan.note === 'found' && t('stock.scan.found', { name })}
+                  {scan.note === 'unknown' && t('stock.scan.unknown')}
+                  {scan.note === 'offline' && t('stock.scan.offline')}
+                  {scan.brand ? ` ${t('stock.scan.brand', { brand: scan.brand })}` : ''}
+                </p>
+              )}
+              {scan.names.length > 1 && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-muted">{t('stock.scan.nameAs')}</span>
+                  {scan.names.map((n) => (
+                    <Button key={n} compact variant={name === n ? 'active' : 'secondary'} onClick={() => setName(n)}>
+                      {n}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {!scan.match && (
+              <Field label={t('common.product')}>
+                <Input required list="product-names" value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
+              </Field>
+            )}
+
+            <div className="grid grid-cols-3 gap-2">
+              <Field label={t('common.quantity')}>
+                <Input inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full" />
+              </Field>
+              <Field label={t('common.unit')}>
+                <Input
+                  list="unit-names"
+                  disabled={!!scan.match}
+                  value={unit}
+                  onChange={(e) => setUnit(e.target.value)}
+                  className="w-full"
+                />
+              </Field>
+              <Field label={`${t('products.price')} (${currencySymbol(currency)})`}>
+                <Input
+                  autoFocus={!!scan.match}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  className="w-full"
+                />
+              </Field>
+            </div>
+
+            <Button type="submit" variant="primary" disabled={pending || (!scan.match && !name.trim())} className="h-12 w-full text-base">
+              {scan.match ? t('shopping.scan.checkOff') : t('shopping.scan.addToBasket')}
+            </Button>
+          </form>
+        )}
+      </div>
+    </Sheet>
   );
 }

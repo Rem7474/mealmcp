@@ -406,6 +406,7 @@ function MealCard({ meal, insight, large = false }: { meal: PlannedMeal; insight
             label: t('plan.remove'),
             aria: t('plan.remove'),
             danger: true,
+            divider: true,
             run: () => {
               setGone(true);
               deferDelete({

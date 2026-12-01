@@ -352,6 +352,8 @@ export interface ActionItem {
   label: string;
   aria?: string;
   danger?: boolean;
+  /** Renders a subtle horizontal divider above this item to separate action groups. */
+  divider?: boolean;
   run: () => void;
 }
 
@@ -376,19 +378,21 @@ export function ActionPopover({
         ⋯
       </button>
       <div id={id} ref={popoverRef} popover="auto" className="action-popover w-48 rounded-2xl bg-surface-high p-1.5 shadow-xl">
-        {actions.map((a) => (
-          <button
-            key={a.key}
-            type="button"
-            aria-label={a.aria}
-            className={`flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm hover:bg-ink/8 active:bg-ink/10 ${a.danger ? 'text-danger' : ''}`}
-            onClick={() => {
-              popoverRef.current?.hidePopover?.();
-              a.run();
-            }}
-          >
-            {a.label}
-          </button>
+        {actions.map((a, idx) => (
+          <div key={a.key}>
+            {a.divider && idx > 0 && <div role="separator" className="my-1 border-t border-line" />}
+            <button
+              type="button"
+              aria-label={a.aria}
+              className={`flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm hover:bg-ink/8 active:bg-ink/10 ${a.danger ? 'text-danger' : ''}`}
+              onClick={() => {
+                popoverRef.current?.hidePopover?.();
+                a.run();
+              }}
+            >
+              {a.label}
+            </button>
+          </div>
         ))}
       </div>
     </>
