@@ -442,6 +442,8 @@ export const en = {
   'stock.packSize': 'Pack size',
   'stock.alreadyOpened': 'Already opened',
   'stock.openedBadge': 'opened {date}',
+  'stock.openedShort': 'Opened',
+  'stock.sealedShort': 'Sealed',
   'stock.removeShort': 'Remove',
   'common.more': 'More',
   'stock.open': 'Open a pack',
