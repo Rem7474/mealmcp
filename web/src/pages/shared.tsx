@@ -27,7 +27,10 @@ export const NON_FOOD_AISLES: readonly string[] = ['household', 'hygiene', 'baby
 
 export const useProducts = () => useQuery({ queryKey: ['products'], queryFn: () => api.get<Product[]>('/products') });
 
-/** Autocomplete source for product-name inputs: use with `list="product-names"`. */
+/** Only attach the product datalist once 3+ characters are typed, so tapping an empty field on phones does not pop open a huge list over the keyboard. */
+export const productListFor = (value: string) => (value.trim().length >= 3 ? 'product-names' : undefined);
+
+/** Autocomplete source for product-name inputs: use with `list={productListFor(value)}`. */
 export function ProductDatalist({ foodOnly = false }: { foodOnly?: boolean } = {}) {
   const t = useT();
   const { data = [] } = useProducts();

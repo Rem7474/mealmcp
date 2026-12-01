@@ -9,7 +9,7 @@ import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from
 import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
 import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
-import { AISLES, LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, usePriceOverview } from './shared';
+import { AISLES, LocationSelect, ProductDatalist, parseQty, productListFor, UnitPrice, useCurrency, usePriceOverview } from './shared';
 
 type GroupBy = NonNullable<HouseholdSettings['shoppingGroupBy']>;
 type Group = { key: string; title: string | null; items: ShoppingItem[] };
@@ -110,7 +110,7 @@ export function Shopping() {
     ).then(() => setComplete({ ...complete, store: '', total: '' }));
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_18.5rem]">
       <ProductDatalist />
       {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
       {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
@@ -142,14 +142,14 @@ export function Shopping() {
               {t('shopping.generate.title')}
             </summary>
             <div className="mt-2 flex flex-wrap items-center gap-2 lg:mt-0">
-              <div className="grid w-full grid-cols-[auto_1fr_auto_1fr] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
+              <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
                 <span className="text-sm text-muted">{t('shopping.generate.from')}</span>
                 <Input
                   type="date"
                   aria-label={t('shopping.generate.fromAria')}
                   value={range.from}
                   onChange={(e) => setRange({ ...range, from: e.target.value })}
-                  className="h-9 min-w-0"
+                  className="h-9 w-full min-w-0 sm:w-auto"
                 />
                 <span className="text-sm text-muted">{t('shopping.generate.to')}</span>
                 <Input
@@ -157,7 +157,7 @@ export function Shopping() {
                   aria-label={t('shopping.generate.toAria')}
                   value={range.to}
                   onChange={(e) => setRange({ ...range, to: e.target.value })}
-                  className="h-9 min-w-0"
+                  className="h-9 w-full min-w-0 sm:w-auto"
                 />
               </div>
               <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:ml-1">
@@ -196,7 +196,7 @@ export function Shopping() {
             <div className="flex gap-2 sm:contents">
               <Input
                 required
-                list="product-names"
+                list={productListFor(form.name)}
                 placeholder={t('shopping.list.item')}
                 aria-label={t('shopping.list.item')}
                 value={form.name}
@@ -215,14 +215,14 @@ export function Shopping() {
                 <span className="max-sm:hidden">{t('common.add')}</span>
               </Button>
             </div>
-            <div className="flex gap-2 sm:contents">
+            <div className="flex flex-wrap gap-2 sm:contents">
               <Input
                 inputMode="decimal"
                 placeholder={t('common.qty')}
                 aria-label={t('common.quantity')}
                 value={form.quantity}
                 onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                className="h-10 w-20 sm:h-9"
+                className="h-10 w-16 sm:h-9 sm:w-20"
               />
               <Input
                 list="unit-names"
@@ -230,7 +230,7 @@ export function Shopping() {
                 aria-label={t('common.unit')}
                 value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                className="h-10 w-24 sm:h-9"
+                className="h-10 w-20 sm:h-9 sm:w-24"
               />
               <Button
                 type="button"
@@ -238,7 +238,7 @@ export function Shopping() {
                 aria-pressed={form.nonFood}
                 title={t('shopping.nonFood.toggleHint')}
                 onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
-                className="h-10 flex-1 text-xs sm:h-9 sm:flex-none"
+                className="h-10 min-w-0 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-4"
               >
                 {t('shopping.nonFood.toggle')}
               </Button>
@@ -297,7 +297,7 @@ export function Shopping() {
                             >
                               {item.name}
                             </label>
-                            <span className="flex items-center gap-2">
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               {editingQty === item.id ? (
                                 <Input
                                   autoFocus
@@ -333,7 +333,7 @@ export function Shopping() {
                                 </span>
                               )}
                               {item.needed !== null && (
-                                <span className="text-xs whitespace-nowrap text-muted" title={t('shopping.surplus.hint')}>
+                                <span className="text-xs text-muted" title={t('shopping.surplus.hint')}>
                                   {t('shopping.packs', {
                                     need: formatQty(item.needed, item.unit),
                                     packs: item.packs ?? 1,
@@ -766,7 +766,7 @@ function ShoppingScanSheet({ items, onClose }: { items: ShoppingItem[]; onClose:
 
             {!scan.match && (
               <Field label={t('common.product')}>
-                <Input required list="product-names" value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
+                <Input required list={productListFor(name)} value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
               </Field>
             )}
 

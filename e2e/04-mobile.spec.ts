@@ -1,0 +1,80 @@
+import { expect, type Page, test } from '@playwright/test';
+import { signIn } from './helpers';
+
+async function expectNoHorizontalOverflow(page: Page, context: string) {
+  const result = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const sw = document.documentElement.scrollWidth;
+    const offenders: string[] = [];
+    if (sw > vw) {
+      for (const el of document.querySelectorAll('*')) {
+        const r = el.getBoundingClientRect();
+        if (r.width > 0 && r.right > vw + 1) {
+          offenders.push(`${el.tagName.toLowerCase()}.${String(el.className).slice(0, 60)} (right=${Math.round(r.right)} > ${vw})`);
+          if (offenders.length >= 8) break;
+        }
+      }
+    }
+    return { vw, sw, offenders };
+  });
+  expect(
+    result.sw,
+    `${context}: scrollWidth ${result.sw} > clientWidth ${result.vw}; offenders: ${result.offenders.join(', ')}`,
+  ).toBeLessThanOrEqual(result.vw);
+}
+
+test('shopping and stock fit mobile viewport without horizontal overflow (FR & narrow screens)', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page);
+
+  // Switch to French where labels ("J'ai fait les courses", "Non alimentaire", "Utiliser du stock") are longer.
+  await page.addInitScript(() => localStorage.setItem('mealmcp.lang', 'fr'));
+  await page.goto('/#shopping');
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Liste de courses' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'shopping initial (fr 360px)');
+
+  // Open the generation details explicitly on mobile to verify date inputs do not overflow.
+  const details = page.locator('details').first();
+  if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await details.locator('summary').click();
+  }
+  await expectNoHorizontalOverflow(page, 'shopping with generate details open (fr 360px)');
+
+  // Add a long-named item and check it off so the completion card renders.
+  await page.getByRole('textbox', { name: 'Article' }).fill('Crème liquide entière bio UHT 30% MG');
+  await page.getByRole('textbox', { name: 'Quantité' }).fill('400');
+  await page.getByRole('combobox', { name: 'Unité' }).fill('ml');
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(page.getByText('Crème liquide entière bio UHT 30% MG')).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'shopping with item (fr 360px)');
+
+  await page.getByRole('checkbox', { name: 'Crème liquide entière bio UHT 30% MG' }).click();
+  await expect(page.getByRole('button', { name: 'Mettre en stock' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'shopping with checked basket (fr 360px)');
+
+  // Open the barcode scan sheet from the sticky mobile bar.
+  await page.getByRole('button', { name: 'Scanner un article' }).click();
+  await expect(page.getByRole('dialog', { name: 'Scanner un article' })).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'shopping scan sheet (fr 360px)');
+  await page.getByRole('button', { name: 'Fermer' }).click();
+
+  // Check ultra-narrow 320px width too.
+  await page.setViewportSize({ width: 320, height: 667 });
+  await expectNoHorizontalOverflow(page, 'shopping (fr 320px)');
+
+  // 2. Stock page: check mobile layout and location filter tabs at 360px and 320px.
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.goto('/#stock');
+  await expect(page.getByRole('heading', { name: /Frigo/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page, 'stock initial (fr 360px)');
+
+  const tablist = page.getByRole('tablist', { name: 'Emplacement' });
+  if (await tablist.isVisible()) {
+    await tablist.getByRole('tab', { name: /Frigo/ }).click();
+    await expectNoHorizontalOverflow(page, 'stock filtered to fridge (fr 360px)');
+  }
+
+  await page.setViewportSize({ width: 320, height: 667 });
+  await expectNoHorizontalOverflow(page, 'stock (fr 320px)');
+});

@@ -5,7 +5,7 @@ import { useT } from '../i18n';
 import type { Product } from '../types';
 import { Badge, Button, Card, Empty, Field, Input } from '../ui';
 import { ProductSheet } from './ProductSheet';
-import { ProductDatalist, parseQty, TrendMark, UnitPrice, usePriceOverview, useProducts } from './shared';
+import { ProductDatalist, parseQty, productListFor, TrendMark, UnitPrice, usePriceOverview, useProducts } from './shared';
 
 /** Price of 1 kg / 1 l / 1 piece, the units people think in. */
 const displayUnit = (unit: string) =>
@@ -66,7 +66,7 @@ export function PricesCard({ currency }: { currency: string }) {
         <Field label={t('budget.prices.product')}>
           <Input
             required
-            list="product-names"
+            list={productListFor(newPrice.name)}
             placeholder={t('products.search')}
             value={newPrice.name}
             onChange={(e) => setNewPrice({ ...newPrice, name: e.target.value })}
