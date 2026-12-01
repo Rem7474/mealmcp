@@ -55,8 +55,24 @@ test('shopping and stock fit mobile viewport without horizontal overflow (FR & n
   await expect(page.getByRole('button', { name: 'Mettre en stock' })).toBeVisible();
   await expectNoHorizontalOverflow(page, 'shopping with checked basket (fr 360px)');
 
-  // Open the barcode scan sheet from the sticky mobile bar.
-  await page.getByRole('button', { name: 'Scanner un article' }).click();
+  // Add a non-food item so the filter chips appear, and verify grouping and filter bars do not overlap.
+  await page.getByRole('textbox', { name: 'Article' }).fill('Liquide vaisselle');
+  await page.getByRole('checkbox', { name: 'Non alimentaire' }).click();
+  await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await expect(page.getByText('Liquide vaisselle')).toBeVisible();
+  const groupBox = await page.getByRole('group', { name: 'Regrouper par' }).boundingBox();
+  const filterBox = await page.getByRole('group', { name: 'Filtrer' }).boundingBox();
+  expect(groupBox && filterBox, 'Both grouping and filter groups should be visible').toBeTruthy();
+  expect(filterBox!.y, 'Filter bar should sit cleanly below the grouping bar on mobile without overlapping').toBeGreaterThanOrEqual(
+    groupBox!.y + groupBox!.height - 1,
+  );
+  await expectNoHorizontalOverflow(page, 'shopping with non-food filter (fr 360px)');
+
+  // Open the barcode scan sheet from the mobile FAB and verify it stays anchored near the bottom of the viewport.
+  const scanFab = page.getByRole('button', { name: 'Scanner un article' });
+  const scanBox = await scanFab.boundingBox();
+  expect(scanBox?.y ?? 0, 'Scan FAB should sit at the bottom of the viewport, not over the header/toolbar').toBeGreaterThan(500);
+  await scanFab.click();
   await expect(page.getByRole('dialog', { name: 'Scanner un article' })).toBeVisible();
   await expectNoHorizontalOverflow(page, 'shopping scan sheet (fr 360px)');
   await page.getByRole('button', { name: 'Fermer' }).click();
