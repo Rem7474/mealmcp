@@ -1,11 +1,22 @@
-import { ArrowsClockwise, Barcode, Basket, Package, Plus, ShoppingCart, X } from '@phosphor-icons/react';
+import {
+  ArrowsClockwise,
+  Barcode,
+  Basket,
+  ForkKnife,
+  ListBullets,
+  Package,
+  Plus,
+  ShoppingCart,
+  Storefront,
+  X,
+} from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
 import { addDays, currencySymbol, formatDay, formatMoney, formatQty, LOCATIONS, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
 import type { BudgetStatus, CatalogLookup, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
-import { Badge, Button, Card, Empty, Field, Input, Select, Sheet } from '../ui';
+import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
 import { PurchaseFromText } from './PurchaseFromText';
 import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
@@ -53,9 +64,11 @@ export function Shopping() {
     queryFn: () => api.get<WasteRisk[]>('/shopping/waste-risks'),
   });
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
+  const wide = useWide();
   const groupBy: GroupBy = settings?.shoppingGroupBy ?? 'none';
   const { run, pending } = useAction();
   const [form, setForm] = useState({ name: '', quantity: '', unit: '', nonFood: false });
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
   const [editingQty, setEditingQty] = useState<number | null>(null);
   const [typing, setTyping] = useState(false);
@@ -68,6 +81,8 @@ export function Shopping() {
   });
 
   const nonFoodCount = items.filter((i) => i.isFood === false).length;
+  const foodCount = items.length - nonFoodCount;
+  const showDetails = detailsOpen || form.name.length > 0 || form.quantity.length > 0 || form.unit.length > 0 || form.nonFood;
   const visibleItems =
     filter === 'food' ? items.filter((i) => i.isFood !== false) : filter === 'nonFood' ? items.filter((i) => i.isFood === false) : items;
   const basket = items.filter((i) => i.checked);
@@ -88,7 +103,8 @@ export function Shopping() {
         ...(form.nonFood ? { nonFood: true } : {}),
       }),
     );
-    setForm((f) => ({ ...f, name: '', quantity: '', unit: '' }));
+    setForm({ name: '', quantity: '', unit: '', nonFood: false });
+    setDetailsOpen(false);
   };
 
   const savePrice = (item: ShoppingItem, value: string) => {
@@ -111,83 +127,108 @@ export function Shopping() {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-6">
       <ProductDatalist />
-      <div className="min-w-0 space-y-2.5 sm:space-y-4">
+      <div className="min-w-0 space-y-2 sm:space-y-4">
         <div className="flex flex-wrap items-center gap-1.5 sm:items-end sm:gap-2">
           <div className="mr-auto hidden sm:block">
             <h2 className="text-xl">{t('shopping.list.title')}</h2>
             <p className="text-sm text-muted">{t('shopping.list.toBuy', { n: open.length })}</p>
           </div>
-          <Button compact onClick={() => setScanning(true)} className="hidden lg:inline-flex">
-            <Barcode size={16} />
-            {t('shopping.scan.button')}
-          </Button>
-          <Button compact onClick={() => setTyping(true)} className="h-8 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-3.5 sm:text-sm">
-            <ShoppingCart size={15} />
+          {wide && (
+            <Button compact onClick={() => setScanning(true)}>
+              <Barcode size={16} aria-hidden="true" />
+              {t('shopping.scan.button')}
+            </Button>
+          )}
+          <Button compact onClick={() => setTyping(true)} className="h-9 flex-1 px-2.5 text-xs sm:flex-none sm:px-3.5 sm:text-sm">
+            <ShoppingCart size={15} aria-hidden="true" />
             {t('purchase.button')}
           </Button>
           <Button
             compact
             disabled={pending}
             onClick={() => setGenerating(true)}
-            className="h-8 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-3.5 sm:text-sm"
+            className="h-9 flex-1 px-2.5 text-xs sm:flex-none sm:px-3.5 sm:text-sm"
           >
-            <ArrowsClockwise size={15} />
+            <ArrowsClockwise size={15} aria-hidden="true" />
             {t('shopping.generate.button')}
           </Button>
         </div>
 
-        <div
-          className="flex items-center gap-1.5 overflow-x-auto text-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          role="group"
-          aria-label={t('shopping.group')}
-        >
-          <span className="hidden shrink-0 text-xs text-muted sm:inline">{t('shopping.group')}</span>
-          {(['none', 'aisle', 'meal'] as const).map((mode) => (
-            <Button
-              key={mode}
-              variant={groupBy === mode ? 'active' : 'secondary'}
-              compact
-              aria-pressed={groupBy === mode}
-              onClick={() => run(() => api.put('/settings', { shoppingGroupBy: mode }))}
-              className="h-8 px-3 text-xs sm:h-9 sm:text-sm"
-            >
-              {t(`shopping.group.${mode}`)}
-            </Button>
-          ))}
-        </div>
-
-        <div className="space-y-1.5 sm:space-y-2">
-          <form onSubmit={add} className="space-y-1.5 sm:flex sm:flex-wrap sm:gap-2 sm:space-y-0">
-            <div className="flex gap-1.5 sm:contents">
-              <Input
-                required
-                list={productListFor(form.name)}
-                placeholder={t('shopping.list.item')}
-                aria-label={t('shopping.list.item')}
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="h-10 min-w-0 flex-1 sm:h-9 sm:basis-40"
-              />
-              {/* Adding is the everyday action: on phones its button sits right beside the item field. */}
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={pending}
-                aria-label={t('common.add')}
-                className="max-sm:h-10 max-sm:w-10 max-sm:px-0 sm:order-last"
-              >
-                <Plus size={16} />
-                <span className="max-sm:hidden">{t('common.add')}</span>
-              </Button>
+        {/* Phones & tablets: compact in-flow summary with clear labels instead of a sticky bar stacked over the tab bar. */}
+        {!wide && (items.length > 0 || budget?.budgetCents) && (
+          <section aria-label={t('shopping.rail.toBuy')} className="rounded-2xl bg-surface px-3 py-2">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-[11px] font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</span>
+                <span className="text-base leading-none font-semibold tracking-tight tabular-nums">
+                  ≈ {formatMoney(totalCost, currency)}
+                </span>
+              </div>
+              {items.length > 0 && (
+                <span className={`text-xs font-semibold tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
+                  {basket.length}/{items.length}
+                  {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
+                </span>
+              )}
             </div>
-            <div className="flex flex-wrap gap-1.5 sm:contents">
+            {unpriced > 0 && <p className="mt-0.5 text-[11px] leading-tight text-muted">{t('shopping.unpriced', { n: unpriced })}</p>}
+            {budget?.budgetCents ? (
+              <>
+                <div className="mt-1 flex items-center justify-between text-xs text-muted tabular-nums">
+                  <span>{t('shopping.rail.after')}</span>
+                  <span className="font-medium text-ink">
+                    ≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}
+                  </span>
+                </div>
+                <BudgetBar budget={budget} listTotal={totalCost} className="mt-1.5" />
+              </>
+            ) : null}
+          </section>
+        )}
+
+        {!wide && risks.length > 0 && <WasteRisksCard risks={risks} />}
+
+        <form
+          onSubmit={add}
+          onFocus={() => setDetailsOpen(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget) && !form.name && !form.quantity && !form.unit && !form.nonFood) {
+              setDetailsOpen(false);
+            }
+          }}
+          className="space-y-2 sm:flex sm:flex-wrap sm:items-center sm:gap-2 sm:space-y-0"
+        >
+          <div className="flex gap-1.5 sm:contents">
+            <Input
+              required
+              list={productListFor(form.name)}
+              placeholder={t('shopping.list.item')}
+              aria-label={t('shopping.list.item')}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="h-10 min-w-0 flex-1 sm:basis-40"
+            />
+            {/* Adding is the everyday action: on phones its button sits right beside the item field. */}
+            <Button
+              type="submit"
+              variant="primary"
+              disabled={pending}
+              aria-label={t('common.add')}
+              className="max-sm:h-10 max-sm:w-10 max-sm:px-0 sm:order-last"
+            >
+              <Plus size={18} aria-hidden="true" />
+              <span className="max-sm:hidden">{t('common.add')}</span>
+            </Button>
+          </div>
+          <div className={showDetails ? 'space-y-1.5 sm:contents' : 'hidden sm:contents'}>
+            <div className="flex flex-wrap items-center gap-2 sm:contents">
               <Input
                 inputMode="decimal"
                 placeholder={t('common.qty')}
                 aria-label={t('common.quantity')}
                 value={form.quantity}
                 onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                className="h-8 w-16 px-2.5 text-sm sm:h-9 sm:w-20 sm:px-3.5 sm:text-base"
+                className="w-20 px-3 sm:w-20"
               />
               <Input
                 list="unit-names"
@@ -195,34 +236,83 @@ export function Shopping() {
                 aria-label={t('common.unit')}
                 value={form.unit}
                 onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                className="h-8 w-20 px-2.5 text-sm sm:h-9 sm:w-24 sm:px-3.5 sm:text-base"
+                className="w-24 px-3 sm:w-24"
               />
-              <Button
-                type="button"
-                variant={form.nonFood ? 'active' : 'secondary'}
-                aria-pressed={form.nonFood}
+              <label
                 title={t('shopping.nonFood.toggleHint')}
-                onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
-                className="h-8 min-w-0 flex-1 px-2.5 text-xs sm:h-9 sm:flex-none sm:px-4"
+                className={`flex min-h-11 flex-1 cursor-pointer items-center gap-2 rounded-xl px-3 text-sm font-medium transition-colors sm:min-h-10 sm:flex-none ${
+                  form.nonFood ? 'bg-accent/20 text-accent-soft' : 'bg-surface-high text-ink hover:bg-line/70'
+                }`}
               >
-                {t('shopping.nonFood.toggle')}
-              </Button>
+                <input type="checkbox" checked={form.nonFood} onChange={(e) => setForm((f) => ({ ...f, nonFood: e.target.checked }))} />
+                <span>{t('shopping.nonFood.toggle')}</span>
+              </label>
             </div>
-          </form>
+            {form.nonFood && <p className="w-full text-xs text-muted">{t('shopping.nonFood.toggleHint')}</p>}
+          </div>
+        </form>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:flex-none">
+            <span className="shrink-0 text-xs font-medium text-muted">{t('shopping.group')}</span>
+            <div
+              role="group"
+              aria-label={t('shopping.group')}
+              className="inline-flex min-w-0 flex-1 items-center rounded-xl bg-surface p-0.5 sm:flex-none sm:p-1"
+            >
+              {(
+                [
+                  ['none', ListBullets],
+                  ['aisle', Storefront],
+                  ['meal', ForkKnife],
+                ] as const
+              ).map(([mode, Icon]) => {
+                const active = groupBy === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => run(() => api.put('/settings', { shoppingGroupBy: mode }))}
+                    className={`inline-flex min-h-9 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold transition-colors sm:min-h-8 sm:flex-none sm:gap-1.5 sm:px-3 sm:text-sm ${
+                      active ? 'bg-accent/20 text-accent-soft' : 'text-muted hover:text-ink'
+                    }`}
+                  >
+                    <Icon size={14} aria-hidden="true" className="shrink-0" />
+                    {t(`shopping.group.${mode}`)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {nonFoodCount > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label={t('shopping.filter')}>
-              {(['all', 'food', 'nonFood'] as const).map((mode) => (
-                <Button
-                  key={mode}
-                  type="button"
-                  variant={filter === mode ? 'active' : 'secondary'}
-                  compact
-                  aria-pressed={filter === mode}
-                  onClick={() => setFilter(mode)}
-                >
-                  {t(`shopping.filter.${mode}`)}
-                </Button>
-              ))}
+            <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('shopping.filter')}>
+              <span className="shrink-0 text-xs font-medium text-muted">{t('shopping.filter')}</span>
+              {(
+                [
+                  ['all', items.length],
+                  ['food', foodCount],
+                  ['nonFood', nonFoodCount],
+                ] as const
+              ).map(([mode, count]) => {
+                const active = filter === mode;
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setFilter(mode)}
+                    className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors sm:min-h-8 sm:text-sm ${
+                      active ? 'bg-accent/20 text-accent-soft' : 'bg-surface text-muted hover:bg-surface-high hover:text-ink'
+                    }`}
+                  >
+                    {t(`shopping.filter.${mode}`)}
+                    <span aria-hidden="true" className="tabular-nums opacity-75">
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -286,12 +376,17 @@ export function Shopping() {
                                 <button
                                   type="button"
                                   onClick={() => setEditingQty(item.id)}
-                                  className="cursor-pointer text-sm whitespace-nowrap text-muted tabular-nums hover:text-ink hover:underline"
+                                  className="-mx-1.5 cursor-pointer rounded-lg px-1.5 py-1 text-sm whitespace-nowrap text-muted tabular-nums hover:text-ink hover:underline"
                                 >
                                   {formatQty(item.quantity, item.unit)}
                                 </button>
                               )}
                               <UnitPrice price={item.pricePer?.main} className="text-xs whitespace-nowrap text-muted tabular-nums" />
+                              {item.isFood === false && groupBy !== 'aisle' && (
+                                <span className="sm:hidden">
+                                  <Badge>{t('shopping.nonFood.badge')}</Badge>
+                                </span>
+                              )}
                               {!item.checked && prices.get(item.productId)?.high && (
                                 <span title={t('price.high.hint')}>
                                   <Badge tone="warn">{t('price.high')}</Badge>
@@ -394,7 +489,7 @@ export function Shopping() {
                           aria-label={t('shopping.price', { name: item.name })}
                           onBlur={(e) => savePrice(item, e.target.value)}
                           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-                          className="h-9 w-[4.75rem] shrink-0 border-transparent bg-transparent px-1 text-right text-sm text-muted tabular-nums placeholder:text-muted/60 hover:border-control focus:border-accent focus:bg-surface focus:text-ink sm:h-8 sm:w-24 sm:px-2"
+                          className="h-10 w-[4.75rem] shrink-0 border-transparent bg-surface/70 px-1.5 text-right text-sm text-muted tabular-nums placeholder:text-muted/60 hover:border-control focus:border-accent focus:bg-surface focus:text-ink sm:h-8 sm:w-24 sm:bg-transparent sm:px-2"
                         />
                         <Button
                           variant="ghost"
@@ -476,77 +571,81 @@ export function Shopping() {
         )}
       </div>
 
-      {/* Phones: sticky above the tab bar while scrolling long lists, with a thumb-reachable scan trigger. */}
-      <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-2.5 rounded-2xl bg-surface-high px-3.5 py-2 shadow-lg lg:hidden">
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <span className="text-lg leading-none font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</span>
-            {items.length > 0 && (
-              <span className={`text-xs tabular-nums ${basket.length > 0 ? 'text-herb' : 'text-muted'}`}>
-                {basket.length}/{items.length}
-                {inBasket > 0 ? ` · ${formatMoney(inBasket, currency)}` : ''}
-              </span>
-            )}
-          </div>
-          {budget?.budgetCents ? (
-            <div className="mt-0.5 text-xs text-muted tabular-nums">
-              ≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}
-            </div>
-          ) : null}
-        </div>
-        <Button variant="primary" compact aria-label={t('shopping.scan.title')} onClick={() => setScanning(true)} className="shrink-0">
-          <Barcode size={16} />
+      {/* Phones & tablets: thumb-reachable scan trigger above the tab bar, keeping the bottom uncluttered. */}
+      {!wide && (
+        <button
+          type="button"
+          aria-label={t('shopping.scan.title')}
+          title={t('shopping.scan.title')}
+          onClick={() => setScanning(true)}
+          className="fixed right-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-10 inline-flex h-14 cursor-pointer items-center gap-2 rounded-2xl bg-accent px-4 text-sm font-semibold text-accent-ink shadow-lg transition-transform active:scale-95 sm:bottom-6"
+        >
+          <Barcode size={20} aria-hidden="true" />
           {t('shopping.scan.button')}
-        </Button>
-      </div>
-      <aside className="space-y-3 max-lg:hidden lg:pt-2">
-        {risks.length > 0 && (
+        </button>
+      )}
+      {wide && (
+        <aside className="space-y-3 lg:pt-2">
+          {risks.length > 0 && <WasteRisksCard risks={risks} />}
           <Card>
-            <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.waste.title')}</h3>
-            <ul className="mt-2 space-y-1.5 text-sm">
-              {risks.map((r) => (
-                <li key={r.stockId}>
-                  {t('shopping.waste.item', {
-                    name: r.name,
-                    qty: formatQty(r.quantity, r.unit),
-                    expires: formatDay(r.expiresOn),
-                    use: formatDay(r.nextUseOn),
-                    meal: r.nextUseMeal,
-                  })}
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-        <Card>
-          <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</h3>
-          <div className="font-semibold tracking-tight mt-2 text-4xl tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</div>
-          {unpriced > 0 && <p className="mt-1 text-xs text-muted">{t('shopping.unpriced', { n: unpriced })}</p>}
-          <dl className="mt-4 space-y-1.5 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-muted">{t('shopping.rail.basket')}</dt>
-              <dd className="tabular-nums">
-                {basket.length}/{items.length} · {formatMoney(inBasket, currency)}
-              </dd>
-            </div>
-            {budget?.budgetCents ? (
+            <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.rail.toBuy')}</h3>
+            <div className="mt-2 text-4xl font-semibold tracking-tight tabular-nums">≈ {formatMoney(totalCost, currency)}</div>
+            {unpriced > 0 && <p className="mt-1 text-xs text-muted">{t('shopping.unpriced', { n: unpriced })}</p>}
+            <dl className="mt-4 space-y-1.5 text-sm">
               <div className="flex justify-between">
-                <dt className="text-muted">{t('shopping.rail.after')}</dt>
-                <dd className="tabular-nums">≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}</dd>
+                <dt className="text-muted">{t('shopping.rail.basket')}</dt>
+                <dd className="tabular-nums">
+                  {basket.length}/{items.length} · {formatMoney(inBasket, currency)}
+                </dd>
               </div>
-            ) : null}
-          </dl>
-          {budget?.budgetCents ? (
-            <div className="relative mt-3 flex h-1.5 overflow-hidden rounded-full bg-line">
-              <div className="bg-accent" style={{ width: `${Math.min(100, (budget.spentCents / budget.budgetCents) * 100)}%` }} />
-              <div className="bg-accent-700" style={{ width: `${Math.min(100, ((toBuy + inBasket) / budget.budgetCents) * 100)}%` }} />
-            </div>
-          ) : null}
-        </Card>
-      </aside>
+              {budget?.budgetCents ? (
+                <div className="flex justify-between">
+                  <dt className="text-muted">{t('shopping.rail.after')}</dt>
+                  <dd className="tabular-nums">≈ {formatMoney(budget.budgetCents - budget.spentCents - totalCost, currency)}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {budget?.budgetCents ? <BudgetBar budget={budget} listTotal={totalCost} className="mt-3" /> : null}
+          </Card>
+        </aside>
+      )}
       {typing && <PurchaseFromText onClose={() => setTyping(false)} />}
       {scanning && <ShoppingScanSheet items={items} onClose={() => setScanning(false)} />}
       {generating && <GenerateSheet onClose={() => setGenerating(false)} />}
+    </div>
+  );
+}
+
+/** Shared waste-risk warning card displayed in-flow on narrow viewports and in the side rail on wide screens. */
+function WasteRisksCard({ risks }: { risks: WasteRisk[] }) {
+  const t = useT();
+  return (
+    <Card>
+      <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{t('shopping.waste.title')}</h3>
+      <ul className="mt-2 space-y-1.5 text-sm">
+        {risks.map((r) => (
+          <li key={r.stockId}>
+            {t('shopping.waste.item', {
+              name: r.name,
+              qty: formatQty(r.quantity, r.unit),
+              expires: formatDay(r.expiresOn),
+              use: formatDay(r.nextUseOn),
+              meal: r.nextUseMeal,
+            })}
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+/** Stacked progress bar comparing month-to-date spending and the current shopping list against the monthly budget. */
+function BudgetBar({ budget, listTotal, className = '' }: { budget: BudgetStatus; listTotal: number; className?: string }) {
+  if (!budget.budgetCents) return null;
+  return (
+    <div className={`relative flex h-1.5 overflow-hidden rounded-full bg-line ${className}`}>
+      <div className="bg-accent" style={{ width: `${Math.min(100, (budget.spentCents / budget.budgetCents) * 100)}%` }} />
+      <div className="bg-accent-700" style={{ width: `${Math.min(100, (listTotal / budget.budgetCents) * 100)}%` }} />
     </div>
   );
 }

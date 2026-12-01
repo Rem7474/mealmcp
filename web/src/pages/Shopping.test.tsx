@@ -302,9 +302,11 @@ describe('Shopping list', () => {
     expect(screen.queryByText('Butter')).toBeNull();
     expect(screen.getByText('Toothpaste')).toBeInTheDocument();
 
-    // Add a new item with the non-food toggle pressed.
-    await userEvent.click(screen.getByRole('button', { name: 'Non-food', pressed: false }));
+    // Add a new item with the non-food checkbox ticked, then verify it resets after submit.
     await userEvent.type(screen.getByPlaceholderText('Item'), 'AA Batteries');
+    const nonFoodCheckbox = screen.getByRole('checkbox', { name: 'Non-food' });
+    await userEvent.click(nonFoodCheckbox);
+    expect(screen.getByText('Not added to kitchen stock when you finish shopping')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/shopping')?.body).toMatchObject({
@@ -312,6 +314,7 @@ describe('Shopping list', () => {
         nonFood: true,
       }),
     );
+    await waitFor(() => expect(nonFoodCheckbox).not.toBeChecked());
   });
 
   it('scans a barcode to tick off a matching shopping item with its price, or adds an extra item to the basket', async () => {
@@ -358,8 +361,8 @@ describe('Shopping list', () => {
     renderApp(<Shopping />);
     expect(await screen.findByText('Tomato sauce')).toBeInTheDocument();
 
-    // Open the scan sheet from the sticky mobile bar / header.
-    await userEvent.click(screen.getAllByRole('button', { name: 'Scan' })[0]!);
+    // Open the scan sheet from the mobile FAB / desktop header.
+    await userEvent.click(screen.getAllByRole('button', { name: /Scan/ })[0]!);
     const barcode = screen.getByLabelText('Barcode');
     await userEvent.type(barcode, '3017620422003{Enter}');
     expect(await screen.findByText('On your list: Tomato sauce')).toBeInTheDocument();
