@@ -15,7 +15,14 @@ const lang = z
   .optional()
   .describe('Language of the names to ask the catalogue for (en, fr...); the catalogue default when omitted');
 
-export const catalogCode = z.object({ code: barcode, lang });
+export const catalogCode = z.object({
+  code: barcode,
+  lang,
+  refresh: z
+    .preprocess((v) => v === true || v === 'true' || v === '1', z.boolean())
+    .optional()
+    .describe('When true, fetch fresh catalogue details even if the barcode is already known locally'),
+});
 export const catalogSearch = z.object({ q: z.string().trim().min(1).max(120).describe('Product name to look for'), lang });
 
 /** The MCP tool takes one of the two. */

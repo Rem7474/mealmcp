@@ -57,8 +57,8 @@ export function createKitchenRoutes(db: Db) {
     res.status(201).json(line);
   });
   r.get('/catalog/products/:code', async (req, res) => {
-    const q = c.catalogCode.parse({ code: req.params.code, lang: req.query.lang });
-    res.json(await kitchen(req).catalog.product(q.code, q.lang));
+    const q = c.catalogCode.parse({ code: req.params.code, lang: req.query.lang, refresh: req.query.refresh });
+    res.json(await kitchen(req).catalog.product(q.code, q.lang, q.refresh));
   });
   r.get('/catalog/search', async (req, res) => {
     const q = c.catalogSearch.parse(req.query);
@@ -188,6 +188,10 @@ export function createKitchenRoutes(db: Db) {
   r.get('/expenses', (req, res) => void res.json(kitchen(req).budget.listExpenses(s.expenseList.parse(req.query))));
   r.get('/expenses/:id', (req, res) => void res.json(kitchen(req).budget.getExpense(id(req.params))));
   r.post('/expenses', (req, res) => void res.status(201).json(kitchen(req).budget.recordExpense(s.expenseRecord.parse(req.body))));
+  r.patch(
+    '/expenses/:id',
+    (req, res) => void res.json(kitchen(req).budget.updateExpense(s.expenseUpdate.parse({ ...req.body, id: id(req.params) }))),
+  );
   r.delete('/expenses/:id', (req, res) => {
     kitchen(req).budget.deleteExpense(id(req.params));
     res.status(204).end();

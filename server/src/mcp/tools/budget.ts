@@ -14,6 +14,13 @@ export function registerBudgetTools({ budget, prices, products, shopping, tool, 
     budget.listExpenses(a),
   );
   tool('get_expense', 'Get one purchase with its receipt lines.', s.idParam.shape, ro, (a) => budget.getExpense(a.id));
+  tool(
+    'update_expense',
+    'Edit a recorded purchase: change date, store, note, total, or replace its receipt lines (also updates linked price observations).',
+    s.expenseUpdate.shape,
+    rw,
+    (a) => budget.updateExpense(a),
+  );
   tool('delete_expense', 'Delete a recorded purchase. Product prices learned from it are kept.', s.idParam.shape, del, (a) =>
     budget.deleteExpense(a.id),
   );

@@ -57,6 +57,7 @@ const TOOLS = {
     'record_expense',
     'list_expenses',
     'get_expense',
+    'update_expense',
     'delete_expense',
     'get_spending_summary',
     'get_budget_status',

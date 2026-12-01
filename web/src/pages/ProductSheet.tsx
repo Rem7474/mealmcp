@@ -1,12 +1,13 @@
-import { X } from '@phosphor-icons/react';
+import { Barcode, MagnifyingGlass, X } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
 import { currencySymbol, formatMoney, formatQty, LOCATIONS, today } from '../format';
-import { type MessageKey, useT } from '../i18n';
-import { ALLERGENS, type Product, type ProductOverview } from '../types';
+import { type MessageKey, useI18n } from '../i18n';
+import { ALLERGENS, type CatalogHit, type CatalogLookup, type Product, type ProductOverview } from '../types';
 import { Badge, Button, Field, Input, Select, Sheet } from '../ui';
 import { ProductEditor, useNutritionEnabled } from './Nutrition';
+import { CameraScan, canScan, isCode } from './Scan';
 import { AISLES, PriceHistoryView, parseQty, UnitPrice, useCurrency } from './shared';
 
 const PACK_UNITS = ['g', 'ml', 'piece'] as const;
@@ -17,11 +18,16 @@ const PACK_UNITS = ['g', 'ml', 'piece'] as const;
  * across Account, Stock and Budget. It opens on what the product is doing right now (stock, recipes, waste).
  */
 export function ProductSheet({ product: p, onClose }: { product: Product; onClose: () => void }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const currency = useCurrency();
   const { run, pending } = useAction();
   const nutritionOn = useNutritionEnabled();
   const { data: overview } = useQuery({ queryKey: ['product', p.id], queryFn: () => api.get<ProductOverview>(`/products/${p.id}`) });
+
+  const [scanning, setScanning] = useState(false);
+  const [looking, setLooking] = useState(false);
+  const [catalogHit, setCatalogHit] = useState<CatalogHit | null>(null);
+  const [lookupEmpty, setLookupEmpty] = useState(false);
 
   const [name, setName] = useState(p.name);
   const [category, setCategory] = useState(p.category ?? '');
@@ -46,6 +52,31 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
   const [alias, setAlias] = useState('');
   const [priceForm, setPriceForm] = useState({ price: '', quantity: '1', unit: p.priceUnit ?? p.defaultUnit, store: '', date: today() });
   const [formError, setFormError] = useState<string | null>(null);
+
+  const lookupBarcode = async (code: string) => {
+    if (!isCode(code)) return;
+    setLooking(true);
+    setLookupEmpty(false);
+    try {
+      const res = await api.get<CatalogLookup>(`/catalog/products/${encodeURIComponent(code)}?lang=${lang}&refresh=true`);
+      if (res.hit) {
+        setCatalogHit(res.hit);
+        if (res.hit.brand && !brand.trim()) setBrand(res.hit.brand);
+        if (res.hit.packSize && !buyPackSize.trim() && !buyLoose) {
+          setBuyPackSize(String(res.hit.packSize.size));
+          setBuyPackUnit(res.hit.packSize.unit);
+        }
+      } else {
+        setCatalogHit(null);
+        setLookupEmpty(true);
+      }
+    } catch {
+      setCatalogHit(null);
+      setLookupEmpty(true);
+    } finally {
+      setLooking(false);
+    }
+  };
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -202,12 +233,32 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
 
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('products.barcode')}>
-              <Input
-                inputMode="numeric"
-                value={barcode}
-                onChange={(e) => setBarcode(e.target.value.replace(/\D/g, ''))}
-                className="w-full"
-              />
+              <div className="flex gap-1.5">
+                <Input
+                  inputMode="numeric"
+                  value={barcode}
+                  onChange={(e) => {
+                    setBarcode(e.target.value.replace(/\D/g, ''));
+                    setLookupEmpty(false);
+                  }}
+                  className="min-w-0 flex-1"
+                />
+                {canScan() && !scanning && (
+                  <Button type="button" compact aria-label={t('stock.scan.start')} onClick={() => setScanning(true)}>
+                    <Barcode size={16} />
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  compact
+                  disabled={looking || !isCode(barcode)}
+                  aria-label={t('products.barcodeLookup')}
+                  title={t('products.barcodeLookup')}
+                  onClick={() => void lookupBarcode(barcode)}
+                >
+                  <MagnifyingGlass size={16} />
+                </Button>
+              </div>
             </Field>
             <Field label={t('products.defaultLocation')}>
               <Select value={defaultLocation} onChange={(e) => setDefaultLocation(e.target.value)} className="w-full">
@@ -220,6 +271,84 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
               </Select>
             </Field>
           </div>
+
+          {scanning && (
+            <CameraScan
+              onCode={(code) => {
+                setScanning(false);
+                setBarcode(code);
+                void lookupBarcode(code);
+              }}
+              onClose={() => setScanning(false)}
+            />
+          )}
+
+          {lookupEmpty && <p className="text-xs text-muted">{t('products.barcodeNotFound')}</p>}
+
+          {catalogHit && (
+            <div className="space-y-2 rounded-xl bg-ink/5 p-3 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="font-medium text-ink">
+                    {catalogHit.name}
+                    {catalogHit.brands ? ` · ${catalogHit.brands}` : ''}
+                  </p>
+                  <p className="text-muted">
+                    {[
+                      catalogHit.packSize ? formatQty(catalogHit.packSize.size, catalogHit.packSize.unit) : null,
+                      catalogHit.per100?.kcal !== undefined ? `${Math.round(catalogHit.per100.kcal)} kcal / 100 g` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </div>
+                <Button type="button" variant="ghost" compact aria-label={t('app.close')} onClick={() => setCatalogHit(null)}>
+                  <X size={14} />
+                </Button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {catalogHit.name !== name && (
+                  <Button type="button" compact onClick={() => setName(catalogHit.name)}>
+                    {t('products.barcodeUseName', { name: catalogHit.name })}
+                  </Button>
+                )}
+                {catalogHit.genericName && catalogHit.genericName !== name && (
+                  <Button type="button" compact onClick={() => setName(catalogHit.genericName!)}>
+                    {t('products.barcodeUseName', { name: catalogHit.genericName })}
+                  </Button>
+                )}
+                {catalogHit.brand && catalogHit.brand !== brand && (
+                  <Button type="button" compact onClick={() => setBrand(catalogHit.brand!)}>
+                    {t('products.barcodeUseBrand', { brand: catalogHit.brand })}
+                  </Button>
+                )}
+                {catalogHit.packSize && (
+                  <Button
+                    type="button"
+                    compact
+                    onClick={() => {
+                      setBuyLoose(false);
+                      setBuyPackSize(String(catalogHit.packSize!.size));
+                      setBuyPackUnit(catalogHit.packSize!.unit);
+                    }}
+                  >
+                    {t('products.barcodeUsePack', { pack: formatQty(catalogHit.packSize.size, catalogHit.packSize.unit) })}
+                  </Button>
+                )}
+                {nutritionOn && catalogHit.per100 && (
+                  <Button
+                    type="button"
+                    variant="primary"
+                    compact
+                    disabled={pending}
+                    onClick={() => void run(() => api.put(`/products/${p.id}/nutrition`, { code: catalogHit.code }))}
+                  >
+                    {t('products.barcodeSaveNutrition')}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Field label={t('products.buyPack')}>

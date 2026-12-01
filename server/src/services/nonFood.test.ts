@@ -131,4 +131,56 @@ describe('non-food shopping, purchases and budget', () => {
       nonFoodCents: 0,
     });
   });
+
+  it('skips kitchen stock for non-food in recordExpense(addToStock) and aligns byCategory with guessed aisles', () => {
+    svc.budget.recordExpense({
+      date: '2026-11-20',
+      store: 'Carrefour',
+      addToStock: true,
+      location: 'pantry',
+      items: [
+        { name: 'Dentifrice', quantity: 1, unit: 'piece', price: 3.5 },
+        { name: 'Tomates', quantity: 1, unit: 'kg', price: 2.5 },
+      ],
+    });
+    expect(svc.stock.list().map((s) => s.name)).toEqual(['Tomates']);
+    const summary = svc.budget.summary({ from: '2026-11-01', to: '2026-11-30' });
+    expect(summary.foodCents).toBe(250);
+    expect(summary.nonFoodCents).toBe(350);
+    expect(summary.byCategory).toEqual([
+      { category: 'hygiene', totalCents: 350 },
+      { category: 'produce', totalCents: 250 },
+    ]);
+  });
+
+  it('updates an existing expense (metadata, lines, price observations) and enforces household isolation', () => {
+    const created = svc.budget.recordExpense({
+      date: '2026-11-10',
+      store: 'Leclerc',
+      note: 'Weekly shop',
+      items: [{ name: 'Lait', quantity: 1, unit: 'l', price: 1.2 }],
+    });
+
+    const updated = svc.budget.updateExpense({
+      id: created.id,
+      date: '2026-11-11',
+      store: 'Super U',
+      note: 'Corrected',
+      total: 5.5,
+      items: [
+        { name: 'Lait', quantity: 2, unit: 'l', price: 2.6 },
+        { name: 'Beurre', quantity: 250, unit: 'g', price: 2.9 },
+      ],
+    });
+    expect(updated).toMatchObject({ date: '2026-11-11', store: 'Super U', note: 'Corrected', totalCents: 550 });
+    expect(updated.items).toHaveLength(2);
+
+    const lait = svc.products.findByName('Lait')!;
+    const history = svc.prices.history(lait.id);
+    expect(history.count).toBe(1);
+    expect(history.observations[0]).toMatchObject({ date: '2026-11-11', store: 'Super U', cents: 130 });
+
+    // Other household cannot update this expense.
+    expect(() => other.budget.updateExpense({ id: created.id, store: 'Hack' })).toThrow();
+  });
 });
