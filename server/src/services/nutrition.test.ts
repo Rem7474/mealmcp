@@ -109,4 +109,32 @@ describe('nutrition module', () => {
     );
     expect(closestHit('Riz basmati', [hit('Chocolat noir')])).toBeNull();
   });
+
+  it('saves nutrition by barcode when Open Food Facts only provides a localized name', async () => {
+    svc.settings.set({ nutrition: { enabled: true } });
+    const hid = db.select().from(households).get()!.id;
+    const localisedFetch = (async (url: string) => {
+      expect(String(url)).toContain('product_name_fr');
+      return new Response(
+        JSON.stringify({
+          product: {
+            code: '3017620422003',
+            product_name_fr: 'Pois chiches bio',
+            brands: 'Bonduelle',
+            nutriments: { 'energy-kcal_100g': 120, proteins_100g: 7 },
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as unknown as typeof fetch;
+    const n = createNutritionService(db, hid, svc.settings, svc.products, svc.recipes, svc.planner, localisedFetch);
+    const p = svc.products.findOrCreate('Pois chiches');
+    const updated = await n.setProduct({ id: p.id, code: '3017620422003', lang: 'fr' });
+    expect(updated.nutrition).toMatchObject({
+      source: 'openfoodfacts',
+      code: '3017620422003',
+      label: 'Pois chiches bio · Bonduelle',
+      per100: { kcal: 120, protein: 7 },
+    });
+  });
 });

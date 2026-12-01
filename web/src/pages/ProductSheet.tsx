@@ -341,7 +341,7 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
                     variant="primary"
                     compact
                     disabled={pending}
-                    onClick={() => void run(() => api.put(`/products/${p.id}/nutrition`, { code: catalogHit.code }))}
+                    onClick={() => void run(() => api.put(`/products/${p.id}/nutrition`, { code: catalogHit.code, lang }))}
                   >
                     {t('products.barcodeSaveNutrition')}
                   </Button>
@@ -529,7 +529,7 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         {nutritionOn && isFood && (
           <section className="space-y-2 border-t border-line pt-4">
             <h3 className="text-sm font-medium">{t('products.nutrition')}</h3>
-            <ProductEditor product={p} onDone={() => {}} />
+            <ProductEditor product={p} />
           </section>
         )}
 

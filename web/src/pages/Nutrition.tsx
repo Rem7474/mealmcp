@@ -90,8 +90,19 @@ export function RecipeNutrition({ id }: { id: number }) {
   );
 }
 
+const toManual = (v?: NutrientValues | null) => ({
+  kcal: v?.kcal !== undefined ? String(v.kcal) : '',
+  protein: v?.protein !== undefined ? String(v.protein) : '',
+  carbs: v?.carbs !== undefined ? String(v.carbs) : '',
+  sugars: v?.sugars !== undefined ? String(v.sugars) : '',
+  fat: v?.fat !== undefined ? String(v.fat) : '',
+  saturatedFat: v?.saturatedFat !== undefined ? String(v.saturatedFat) : '',
+  fiber: v?.fiber !== undefined ? String(v.fiber) : '',
+  salt: v?.salt !== undefined ? String(v.salt) : '',
+});
+
 /** Per-product values: looked up on Open Food Facts (only the product name is sent) or typed by hand. Shown in the product sheet. */
-export function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
+export function ProductEditor({ product, onDone }: { product: Product; onDone?: () => void }) {
   const { t, lang } = useI18n();
   const { run, pending } = useAction();
   const [query, setQuery] = useState(product.name);
@@ -99,16 +110,15 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
-  const [manual, setManual] = useState({
-    kcal: '',
-    protein: '',
-    carbs: '',
-    sugars: '',
-    fat: '',
-    saturatedFat: '',
-    fiber: '',
-    salt: '',
-  });
+  const [nutrition, setNutrition] = useState(product.nutrition);
+  const [manual, setManual] = useState(() => toManual(product.nutrition?.per100));
+
+  const nutritionKey = JSON.stringify(product.nutrition ?? null);
+  useEffect(() => {
+    const next = nutritionKey === 'null' ? null : (JSON.parse(nutritionKey) as Product['nutrition']);
+    setNutrition(next);
+    setManual(toManual(next?.per100));
+  }, [nutritionKey]);
 
   const lookupCode = async (raw: string) => {
     const code = cleanCode(raw);
@@ -145,8 +155,19 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
     }
   };
   const save = async (body: Record<string, unknown>) => {
-    await run(() => api.put(`/products/${product.id}/nutrition`, body));
-    onDone();
+    setError('');
+    try {
+      const updated = await run(() => api.put<Product>(`/products/${product.id}/nutrition`, body));
+      if (updated && typeof updated === 'object' && 'nutrition' in updated) {
+        const next = (updated as Product).nutrition ?? null;
+        setNutrition(next);
+        setManual(toManual(next?.per100));
+      }
+      setHits(null);
+      onDone?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
   const saveManual = (e: FormEvent) => {
     e.preventDefault();
@@ -163,6 +184,11 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
 
   return (
     <div className="mt-2 space-y-3 rounded-lg bg-ink/5 p-3">
+      <p className="text-xs text-muted">
+        {nutrition
+          ? `${summary(nutrition.per100)} (${nutrition.source === 'openfoodfacts' ? (nutrition.label ?? 'Open Food Facts') : t('nutrition.manual')})`
+          : t('nutrition.unset')}
+      </p>
       {product.barcodes.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {product.barcodes.map((b) => (
@@ -201,7 +227,11 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
           {t('nutrition.search')}
         </Button>
       </form>
-      {error && <p className="text-danger">{error}</p>}
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      )}
       {hits && hits.length === 0 && <p className="text-muted">{t('nutrition.noHits')}</p>}
       {hits && hits.length > 0 && (
         <ul className="space-y-1">
@@ -214,7 +244,7 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
                 </div>
                 <div className="text-xs text-muted">{summary(h.per100)}</div>
               </div>
-              <Button compact disabled={pending} onClick={() => save({ code: h.code })}>
+              <Button compact disabled={pending} onClick={() => void save({ code: h.code, lang })}>
                 {t('nutrition.use')}
               </Button>
             </li>
@@ -237,12 +267,13 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
         <Button type="submit" compact disabled={pending}>
           {t('nutrition.save')}
         </Button>
-        {product.nutrition && (
-          <Button type="button" variant="ghost" compact disabled={pending} onClick={() => save({})}>
+        {nutrition && (
+          <Button type="button" variant="ghost" compact disabled={pending} onClick={() => void save({})}>
             {t('nutrition.clear')}
           </Button>
         )}
       </form>
+      <p className="text-xs text-muted">{t('nutrition.credit')}</p>
     </div>
   );
 }

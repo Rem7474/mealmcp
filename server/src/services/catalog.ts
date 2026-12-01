@@ -46,7 +46,8 @@ const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : nul
 export function toHit(raw: RawProduct | null | undefined, lang?: string): CatalogHit | null {
   if (!raw) return null;
   const code = normalizeGtin(String(raw.code ?? ''));
-  const name = (lang && text(raw[`product_name_${lang}`])) || text(raw.product_name);
+  const fallbackName = Object.entries(raw).find(([k, v]) => k.startsWith('product_name_') && text(v))?.[1];
+  const name = (lang && text(raw[`product_name_${lang}`])) || text(raw.product_name) || text(fallbackName);
   if (!code || !name) return null;
   const generic = (lang && text(raw[`generic_name_${lang}`])) || text(raw.generic_name);
   const list = Array.isArray(raw.brands) ? raw.brands : typeof raw.brands === 'string' ? raw.brands.split(',') : [];

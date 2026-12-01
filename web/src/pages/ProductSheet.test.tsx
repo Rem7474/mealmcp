@@ -176,7 +176,95 @@ describe('ProductSheet', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
 
     const nutCall = calls.find((c) => c.method === 'PUT' && c.path === '/products/7/nutrition')?.body as Record<string, unknown>;
-    expect(nutCall).toEqual({ code: '3017620422003' });
+    expect(nutCall).toEqual({ code: '3017620422003', lang: 'en' });
+  });
+
+  it('displays existing nutrition values and updates them when clicking Use from barcode/search', async () => {
+    const withBarcode: Product = {
+      ...product,
+      barcode: '3017620422003',
+      barcodes: [{ code: '3017620422003', brand: 'Bonduelle', packSize: 400, unit: 'g', label: 'Pois chiches bio' }],
+      nutrition: { per100: { kcal: 110, protein: 6.5 }, source: 'manual' },
+    };
+    const updatedProduct: Product = {
+      ...withBarcode,
+      nutrition: {
+        per100: { kcal: 120, protein: 7, carbs: 18, fat: 2.1 },
+        source: 'openfoodfacts',
+        code: '3017620422003',
+        label: 'Pois chiches bio · Bonduelle',
+      },
+    };
+    const { calls } = mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: {
+          user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' },
+          registrationOpen: false,
+        },
+      },
+      'GET /settings': { status: 200, body: { nutrition: { enabled: true } } },
+      'GET /products/7': {
+        status: 200,
+        body: { stock: { total: 400, unit: 'g', plenty: false, lines: [] }, waste: { times: 0, totalCostCents: 0 }, usedInRecipes: [] },
+      },
+      'GET /products/7/prices': {
+        status: 200,
+        body: {
+          productId: 7,
+          name: 'Chickpeas',
+          per: null,
+          latestCents: null,
+          averageCents: null,
+          minCents: null,
+          maxCents: null,
+          trend: null,
+          count: 0,
+          alternative: null,
+          byStore: [],
+          cheapestStore: null,
+          high: false,
+          freeform: null,
+          observations: [],
+        },
+      },
+      'GET /catalog/products/3017620422003?lang=en&refresh=true': {
+        status: 200,
+        body: {
+          code: '3017620422003',
+          known: null,
+          hit: {
+            code: '3017620422003',
+            name: 'Pois chiches bio',
+            genericName: null,
+            brand: 'Bonduelle',
+            brands: 'Bonduelle',
+            packSize: { size: 400, unit: 'g', count: 1 },
+            per100: { kcal: 120, protein: 7, carbs: 18, fat: 2.1 },
+          },
+          suggestions: [],
+        },
+      },
+      'PUT /products/7/nutrition': { status: 200, body: updatedProduct },
+    });
+
+    renderApp(<ProductSheet product={withBarcode} onClose={() => {}} />);
+
+    expect(await screen.findByText(/110 kcal · P 6\.5 \(typed by hand\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Calories per 100 g of Chickpeas')).toHaveValue('110');
+    expect(screen.getByLabelText('Protein per 100 g of Chickpeas')).toHaveValue('6.5');
+
+    await userEvent.click(screen.getByRole('button', { name: /From barcode 3017620422003/ }));
+    expect(await screen.findByText('Pois chiches bio · Bonduelle')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use' }));
+
+    const nutCall = calls.find((c) => c.method === 'PUT' && c.path === '/products/7/nutrition')?.body as Record<string, unknown>;
+    expect(nutCall).toEqual({ code: '3017620422003', lang: 'en' });
+
+    expect(await screen.findByText(/120 kcal · P 7 · G 18 · L 2\.1 \(Pois chiches bio · Bonduelle\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Calories per 100 g of Chickpeas')).toHaveValue('120');
+    expect(screen.getByLabelText('Carbs per 100 g of Chickpeas')).toHaveValue('18');
+    expect(screen.queryByRole('button', { name: 'Use' })).not.toBeInTheDocument();
   });
 
   it('shows unit price history, cheapest shop, high-price warning, and free-form note', async () => {

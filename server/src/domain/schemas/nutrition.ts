@@ -18,6 +18,13 @@ export const productNutritionSet = z.object({
     .regex(/^\d{6,14}$/, 'Expected a barcode (digits only)')
     .optional()
     .describe('Barcode of an Open Food Facts product (from search_nutrition): its values are fetched and kept on the product'),
+  lang: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z]{2}$/, 'Expected a 2-letter language code such as en or fr')
+    .optional()
+    .describe('Language of the product name to ask Open Food Facts for (en, fr...); default when omitted'),
   per100: z
     .object({
       kcal: nutrientNumber,
