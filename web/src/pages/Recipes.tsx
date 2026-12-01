@@ -9,7 +9,7 @@ import { Accordion, Badge, Button, Card, ConfirmDialog, Empty, Field, Input, Sel
 import { CookingMode } from './CookingMode';
 import { RecipeNutrition } from './Nutrition';
 import { StarterRecipesCard } from './Starter';
-import { ProductDatalist, parseQty, useCurrency } from './shared';
+import { ProductDatalist, parseQty, productListFor, useCurrency } from './shared';
 
 const TILE_TONES = [
   'bg-accent/20 text-accent-soft',
@@ -823,7 +823,7 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: (id?: number)
                 className="w-full sm:w-24"
               />
               <Input
-                list="product-names"
+                list={productListFor(row.name)}
                 placeholder={t('recipes.form.ingredient')}
                 aria-label={t('recipes.form.ingredient')}
                 value={row.name}

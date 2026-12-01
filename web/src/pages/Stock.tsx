@@ -10,7 +10,7 @@ import { confirmation } from '../undo';
 import { ProductSheet } from './ProductSheet';
 import { BarcodeField, cleanCode, isCode } from './Scan';
 import { StarterStockCard } from './Starter';
-import { LocationSelect, ProductDatalist, parseQty, UnitPrice, useCurrency, useProducts } from './shared';
+import { LocationSelect, ProductDatalist, parseQty, productListFor, UnitPrice, useCurrency, useProducts } from './shared';
 
 const LOCATION_ICON = {
   fridge: <Thermometer size={16} className="text-accent" />,
@@ -115,7 +115,7 @@ export function Stock() {
         </Card>
       )}
       {stock.isSuccess && items.length === 0 && <StarterStockCard />}
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:justify-end">
+      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
         {items.length > 0 && (
           <>
             <Button
@@ -125,11 +125,12 @@ export function Stock() {
                 setSelecting((s) => !s);
                 setSelected(new Set());
               }}
+              className="max-sm:flex-1"
             >
               <CheckSquare size={16} />
               {selecting ? t('stock.select.done') : t('stock.select.toggle')}
             </Button>
-            <Button onClick={() => setConsuming(true)}>
+            <Button onClick={() => setConsuming(true)} className="max-sm:flex-1">
               <Minus size={16} />
               {t('stock.consume.title')}
             </Button>
@@ -393,7 +394,7 @@ function AddForm() {
                 <Input
                   required
                   autoFocus
-                  list="product-names"
+                  list={productListFor(form.name)}
                   placeholder={t('common.product')}
                   aria-label={t('common.product')}
                   value={form.name}
@@ -1116,7 +1117,7 @@ function ConsumeSheet({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit} className="space-y-3">
         <p className="text-sm text-muted">{t('stock.consume.help')}</p>
         <Field label={t('common.product')}>
-          <Input required autoFocus list="product-names" value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
+          <Input required autoFocus list={productListFor(name)} value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('common.quantity')}>

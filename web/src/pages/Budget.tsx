@@ -19,7 +19,7 @@ import type { BudgetStatus, Expense, ExpenseSummary, Location, SpendingSummary, 
 import { Button, Card, ConfirmDialog, Empty, Fab, Field, Input, Select, Sheet } from '../ui';
 import { meKey } from './AuthPage';
 import { PricesCard } from './PricesCard';
-import { AISLES, ProductDatalist, parseQty } from './shared';
+import { AISLES, ProductDatalist, parseQty, productListFor } from './shared';
 
 export function Budget({ user }: { user: User }) {
   return (
@@ -402,7 +402,7 @@ function ExpenseFormSheet({ expense, onClose }: { expense?: Expense; onClose: ()
           {lines.map((line, i) => (
             <div key={i} className="grid grid-cols-[1fr_4.5rem_4.5rem_5rem_auto] gap-1.5 max-sm:grid-cols-2">
               <Input
-                list="product-names"
+                list={productListFor(line.name)}
                 placeholder={t('common.product')}
                 aria-label={t('common.product')}
                 value={line.name}

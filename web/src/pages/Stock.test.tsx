@@ -315,7 +315,7 @@ describe('Stock consume and waste summary', () => {
     renderApp(<Stock />);
     expect(await screen.findByText(/Expired \(2/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Use from stock' }));
-    await userEvent.type(screen.getByRole('combobox', { name: 'Product' }), 'Flour');
+    await userEvent.type(screen.getByLabelText('Product'), 'Flour');
     await userEvent.type(screen.getByLabelText('Quantity'), '250');
     await userEvent.click(screen.getByRole('button', { name: 'Deduct' }));
 

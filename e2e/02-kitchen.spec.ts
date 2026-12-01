@@ -8,7 +8,7 @@ test('adds stock, creates a structured recipe, and completes a shopping item', a
   await page.goto('/#stock');
   await page.getByRole('button', { name: 'Add to stock' }).click();
   const dialog = page.getByRole('dialog', { name: 'Add to stock' });
-  await dialog.getByRole('combobox', { name: 'Product' }).fill('Pasta');
+  await dialog.getByRole('textbox', { name: 'Product' }).fill('Pasta');
   await dialog.getByLabel('Quantity').fill('500');
   await dialog.getByRole('combobox', { name: 'Unit' }).fill('g');
   await dialog.getByRole('button', { name: 'Add', exact: true }).click();
@@ -22,7 +22,7 @@ test('adds stock, creates a structured recipe, and completes a shopping item', a
   const ingGroup = page.getByRole('group', { name: 'Ingredients' });
   await ingGroup.getByPlaceholder('Qty').fill('200');
   await ingGroup.getByRole('combobox', { name: 'Unit' }).fill('g');
-  await ingGroup.getByRole('combobox', { name: 'Ingredient' }).fill('Pasta');
+  await ingGroup.getByRole('textbox', { name: 'Ingredient' }).fill('Pasta');
 
   const stepGroup = page.getByRole('group', { name: 'Steps' });
   await stepGroup.getByRole('button', { name: '+ Step' }).click();
@@ -39,7 +39,7 @@ test('adds stock, creates a structured recipe, and completes a shopping item', a
 
   // 3. Add a shopping item and mark it checked.
   await page.goto('/#shopping');
-  await page.getByRole('combobox', { name: 'Item' }).fill('Parmesan');
+  await page.getByRole('textbox', { name: 'Item' }).fill('Parmesan');
   await page.getByRole('button', { name: 'Add' }).click();
   await expect(page.getByText('Parmesan')).toBeVisible();
 });

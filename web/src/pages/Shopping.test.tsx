@@ -168,12 +168,17 @@ describe('Shopping list', () => {
     const { calls } = shoppingApi([], { 'POST /shopping': { status: 200, body: {} } });
     renderApp(<Shopping />);
     expect(await screen.findByText('The list is empty.')).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'Flour');
+    const itemInput = screen.getByLabelText('Item');
+    expect(itemInput).not.toHaveAttribute('list');
+    await userEvent.type(itemInput, 'Fl');
+    expect(itemInput).not.toHaveAttribute('list');
+    await userEvent.type(itemInput, 'our');
+    expect(itemInput).toHaveAttribute('list', 'product-names');
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '1,5');
     await userEvent.type(screen.getByRole('combobox', { name: 'Unit' }), 'kg');
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Flour', quantity: 1.5, unit: 'kg' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Item' })).toHaveValue(''));
+    await waitFor(() => expect(screen.getByLabelText('Item')).toHaveValue(''));
   });
 
   it('ticks a line, corrects its quantity and its price', async () => {
