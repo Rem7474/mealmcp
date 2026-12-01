@@ -6,7 +6,7 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
   tool('list_shopping_list', 'List the shopping list (unchecked items first).', {}, ro, () => shopping.list());
   tool(
     'add_shopping_item',
-    'Add an item to the shopping list; merges with the same unchecked item if present.',
+    'Add an item to the shopping list; merges with the same unchecked item if present. Pass nonFood: true (or a non-food category like household, hygiene, baby, pets, home) for non-food items so completing shopping does not add them to kitchen stock.',
     s.shoppingAdd.shape,
     rw,
     (a) => shopping.add(a),
@@ -35,7 +35,7 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
   );
   tool(
     'complete_shopping',
-    'Shopping done: move every checked item into stock (each in its own place unless a location is given) and remove it from the list. If prices were entered on the lines (or a total is given) the purchase is also recorded as an expense.',
+    'Shopping done: move checked food/tracked items into stock (each in its own place unless a location is given), clear non-food/untracked checked items without adding them to stock, and remove all checked items from the list. If prices were entered on the lines (or a total is given) the purchase is also recorded as an expense.',
     s.shoppingComplete.shape,
     rw,
     (a) => shopping.completePurchase(a.location, { store: a.store, total: a.total, date: a.date }),

@@ -54,7 +54,8 @@ export function Shopping() {
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: () => api.get<HouseholdSettings>('/settings') });
   const groupBy: GroupBy = settings?.shoppingGroupBy ?? 'none';
   const { run, pending } = useAction();
-  const [form, setForm] = useState({ name: '', quantity: '', unit: '' });
+  const [form, setForm] = useState({ name: '', quantity: '', unit: '', nonFood: false });
+  const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
   const [range, setRange] = useState({ from: today(), to: addDays(today(), 6), includeLowStock: true });
   const [editingQty, setEditingQty] = useState<number | null>(null);
   const [typing, setTyping] = useState(false);
@@ -64,7 +65,11 @@ export function Shopping() {
     total: '',
   });
 
+  const nonFoodCount = items.filter((i) => i.isFood === false).length;
+  const visibleItems =
+    filter === 'food' ? items.filter((i) => i.isFood !== false) : filter === 'nonFood' ? items.filter((i) => i.isFood === false) : items;
   const basket = items.filter((i) => i.checked);
+  const trackedBasketCount = basket.filter((i) => i.trackStock !== false).length;
   const open = items.filter((i) => !i.checked);
   const unpriced = open.filter((i) => i.priceCents === null && i.estimatedCents === null).length;
   const toBuy = sum(open);
@@ -73,8 +78,15 @@ export function Shopping() {
 
   const add = async (e: FormEvent) => {
     e.preventDefault();
-    await run(() => api.post('/shopping', { name: form.name, quantity: parseQty(form.quantity) ?? null, unit: form.unit || undefined }));
-    setForm({ name: '', quantity: '', unit: '' });
+    await run(() =>
+      api.post('/shopping', {
+        name: form.name,
+        quantity: parseQty(form.quantity) ?? null,
+        unit: form.unit || undefined,
+        ...(form.nonFood ? { nonFood: true } : {}),
+      }),
+    );
+    setForm((f) => ({ ...f, name: '', quantity: '', unit: '' }));
   };
 
   const savePrice = (item: ShoppingItem, value: string) => {
@@ -157,8 +169,8 @@ export function Shopping() {
           </div>
         </Disclose>
 
-        <div>
-          <form onSubmit={add} className="flex gap-2">
+        <div className="space-y-2">
+          <form onSubmit={add} className="flex flex-wrap gap-2">
             <Input
               required
               list="product-names"
@@ -184,19 +196,45 @@ export function Shopping() {
               onChange={(e) => setForm({ ...form, unit: e.target.value })}
               className="w-16 sm:w-24"
             />
+            <Button
+              type="button"
+              variant={form.nonFood ? 'active' : 'secondary'}
+              aria-pressed={form.nonFood}
+              title={t('shopping.nonFood.toggleHint')}
+              onClick={() => setForm((f) => ({ ...f, nonFood: !f.nonFood }))}
+              className="h-11 text-xs sm:h-9"
+            >
+              {t('shopping.nonFood.toggle')}
+            </Button>
             {/* Adding is the everyday action: the form stays open, and on phones its button is just the icon. */}
             <Button type="submit" variant="primary" disabled={pending} aria-label={t('common.add')} className="max-sm:w-11 max-sm:px-0">
               <Plus size={16} />
               <span className="max-sm:hidden">{t('common.add')}</span>
             </Button>
           </form>
+          {nonFoodCount > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-sm" role="group" aria-label={t('shopping.filter')}>
+              {(['all', 'food', 'nonFood'] as const).map((mode) => (
+                <Button
+                  key={mode}
+                  type="button"
+                  variant={filter === mode ? 'active' : 'secondary'}
+                  compact
+                  aria-pressed={filter === mode}
+                  onClick={() => setFilter(mode)}
+                >
+                  {t(`shopping.filter.${mode}`)}
+                </Button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {items.length === 0 ? (
+        {visibleItems.length === 0 ? (
           <Empty>{t('shopping.list.empty')}</Empty>
         ) : (
           <div className="space-y-5">
-            {group(items, groupBy).map((g) => (
+            {group(visibleItems, groupBy).map((g) => (
               <section key={g.key}>
                 {g.title && (
                   <h3 className="mb-1.5 flex items-center gap-2 px-2 text-xs font-semibold tracking-wider text-muted uppercase">
@@ -314,6 +352,11 @@ export function Shopping() {
                             {item.category && !AISLES.includes(item.category) && <option value={item.category}>{item.category}</option>}
                           </Select>
                         )}
+                        {item.isFood === false && groupBy !== 'aisle' && (
+                          <span className="hidden sm:inline">
+                            <Badge>{t('shopping.nonFood.badge')}</Badge>
+                          </span>
+                        )}
                         {item.source === 'plan' && groupBy !== 'meal' && (
                           <span className="hidden sm:inline">
                             <Badge tone="accent">{t('shopping.list.fromPlan')}</Badge>
@@ -331,7 +374,7 @@ export function Shopping() {
                             <Badge tone="warn">{t('season.out')}</Badge>
                           </span>
                         )}
-                        {item.checked && (
+                        {item.checked && item.trackStock !== false && item.storeIn && (
                           <LocationSelect
                             aria-label={t('shopping.storeIn', { name: item.name })}
                             value={item.storeIn}
@@ -385,19 +428,25 @@ export function Shopping() {
           <Card>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Basket size={20} className="text-accent" />
-              <span>{t('shopping.complete.text', { n: basket.length })}</span>
-              <Select
-                aria-label={t('location.label')}
-                value={complete.location}
-                onChange={(e) => setComplete({ ...complete, location: e.target.value as Location | '' })}
-              >
-                <option value="">{t('shopping.complete.eachPlace')}</option>
-                {LOCATIONS.map((value) => (
-                  <option key={value} value={value}>
-                    {t(`location.${value}`)}
-                  </option>
-                ))}
-              </Select>
+              <span>
+                {trackedBasketCount > 0
+                  ? t('shopping.complete.text', { n: basket.length })
+                  : t('shopping.complete.nonFoodOnly', { n: basket.length })}
+              </span>
+              {trackedBasketCount > 0 && (
+                <Select
+                  aria-label={t('location.label')}
+                  value={complete.location}
+                  onChange={(e) => setComplete({ ...complete, location: e.target.value as Location | '' })}
+                >
+                  <option value="">{t('shopping.complete.eachPlace')}</option>
+                  {LOCATIONS.map((value) => (
+                    <option key={value} value={value}>
+                      {t(`location.${value}`)}
+                    </option>
+                  ))}
+                </Select>
+              )}
               <Input
                 placeholder={t('shopping.complete.store')}
                 aria-label={t('shopping.complete.store')}

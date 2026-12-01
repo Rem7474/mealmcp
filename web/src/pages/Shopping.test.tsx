@@ -19,6 +19,8 @@ const item = (id: number, name: string, extra: Partial<ShoppingItem> = {}): Shop
   productId: id,
   name,
   category: null,
+  isFood: true,
+  trackStock: true,
   quantity: 1,
   unit: 'kg',
   checked: false,
@@ -267,5 +269,42 @@ describe('Shopping list', () => {
     expect(await screen.findByText('Budget left after')).toBeInTheDocument();
     expect(screen.getAllByText(/75\.00/).length).toBeGreaterThan(0);
     expect(screen.getByText('(1 item without a price)')).toBeInTheDocument();
+  });
+
+  it('adds a non-food item when the toggle is active, filters by food/non-food, and hides storage for untracked items', async () => {
+    const { calls } = shoppingApi(
+      [
+        item(1, 'Butter', { isFood: true, trackStock: true, storeIn: 'fridge' }),
+        item(2, 'Toothpaste', { category: 'hygiene', isFood: false, trackStock: false, storeIn: null, checked: true }),
+      ],
+      {
+        'POST /shopping': {
+          status: 201,
+          body: item(3, 'AA Batteries', { category: 'home', isFood: false, trackStock: false, storeIn: null }),
+        },
+      },
+    );
+    renderApp(<Shopping />);
+    expect(await screen.findByText('Toothpaste')).toBeInTheDocument();
+    // Checked non-food item has no kitchen storage selector, and completion card adapts when only non-food items are checked.
+    expect(screen.queryByLabelText('Put Toothpaste away in')).toBeNull();
+    expect(screen.getByText('Finish 1 non-food item')).toBeInTheDocument();
+
+    // Filter to non-food only.
+    const filterGroup = screen.getByRole('group', { name: 'Filter' });
+    await userEvent.click(within(filterGroup).getByRole('button', { name: 'Non-food' }));
+    expect(screen.queryByText('Butter')).toBeNull();
+    expect(screen.getByText('Toothpaste')).toBeInTheDocument();
+
+    // Add a new item with the non-food toggle pressed.
+    await userEvent.click(screen.getByRole('button', { name: 'Non-food', pressed: false }));
+    await userEvent.type(screen.getByPlaceholderText('Item'), 'AA Batteries');
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/shopping')?.body).toMatchObject({
+        name: 'AA Batteries',
+        nonFood: true,
+      }),
+    );
   });
 });

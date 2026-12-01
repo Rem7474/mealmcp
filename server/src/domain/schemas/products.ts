@@ -10,7 +10,19 @@ export const productUpdate = z.object({
     .max(60)
     .nullable()
     .optional()
-    .describe('Store aisle: produce, dairy, meat_fish, bakery, pantry, frozen, drinks, household or other (free text is accepted)'),
+    .describe(
+      'Store aisle: produce, dairy, meat_fish, bakery, pantry, frozen, drinks, household, hygiene, baby, pets, home or other (free text is accepted)',
+    ),
+  isFood: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe('Whether this is food (true) or non-food (false, e.g. detergent, toothpaste). null infers it from the aisle.'),
+  trackStock: z
+    .boolean()
+    .nullable()
+    .optional()
+    .describe('Whether purchasing this product adds a line to kitchen stock. null defaults to true for food and false for non-food.'),
   minStock: z
     .number()
     .nonnegative()

@@ -15,7 +15,7 @@ export function registerProductsTools({ products, productSheet, tool, ro, rw }: 
   );
   tool(
     'update_product',
-    'Change a product, given by id or by name in `product` (then `name` renames it): rename it, set its category (aisle: produce, dairy, meat_fish, bakery, pantry, frozen, drinks, household, other), low-stock threshold, staple flag, conversions (gramsPerPiece, gramsPerMl), allergens it contains (explicit list, overrides the name-based guess), drained weight (beans: net 200 g, drained 125 g) the days it keeps once opened (openedShelfLifeDays), in the freezer (frozenShelfLifeDays) or once thawed (thawedShelfLifeDays), its brand or its barcode.',
+    'Change a product, given by id or by name in `product` (then `name` renames it): rename it, set its category (aisle: produce, dairy, meat_fish, bakery, pantry, frozen, drinks, household, hygiene, baby, pets, home, other), mark it as food or non-food (`isFood`) and whether buying it adds to kitchen stock (`trackStock`), low-stock threshold, staple flag, conversions (gramsPerPiece, gramsPerMl), allergens it contains (explicit list, overrides the name-based guess), drained weight (beans: net 200 g, drained 125 g) the days it keeps once opened (openedShelfLifeDays), in the freezer (frozenShelfLifeDays) or once thawed (thawedShelfLifeDays), its brand or its barcode.',
     s.productUpdateByRef.shape,
     rw,
     ({ product, id, ...patch }) => products.update({ ...patch, id: products.idOf({ id, name: product }) }),

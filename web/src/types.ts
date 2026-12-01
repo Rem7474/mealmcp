@@ -126,6 +126,10 @@ export interface Product {
   pricePer: ShownPrice;
   /** Always at home: kept in recipes but never bought, missing or used up. */
   isStaple: boolean;
+  /** Effective food vs non-food classification (false for cleaning, hygiene, baby, pets, home...). */
+  isFood: boolean;
+  /** Whether purchasing this product adds a line to kitchen stock (defaults to true for food, false for non-food). */
+  trackStock: boolean;
   gramsPerPiece: number | null;
   gramsPerMl: number | null;
   /** Best guess at the aisle from the name, when none is set. */
@@ -302,6 +306,8 @@ export interface ShoppingItem {
   productId: number;
   name: string;
   category: string | null;
+  isFood: boolean;
+  trackStock: boolean;
   quantity: number | null;
   unit: string;
   checked: boolean;
@@ -317,9 +323,9 @@ export interface ShoppingItem {
   packs: number | null;
   /** What is left over once the meals are served (`quantity` - `needed`). */
   surplus: number;
-  /** Place chosen on the line (null: the usual one) and where it will go. */
+  /** Place chosen on the line (null: the usual one) and where it will go (null when not tracked in kitchen stock). */
   location: Location | null;
-  storeIn: Location;
+  storeIn: Location | null;
   pricePer: ShownPrice;
   /** Planned meals this generated line is for, earliest first. */
   meals: { id: number; date: string; mealType: MealType; title: string; recipeId: number | null }[];
@@ -359,6 +365,9 @@ export interface SpendingSummary {
   byStore: { store: string | null; totalCents: number; count: number }[];
   byMonth: { month: string; totalCents: number }[];
   byCategory: { category: string | null; totalCents: number }[];
+  /** Itemised spending split between food and non-food products. */
+  foodCents: number;
+  nonFoodCents: number;
   /** Purchases recorded with a total only, which cannot be split by category. */
   notItemisedCents: number;
 }

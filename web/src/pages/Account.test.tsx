@@ -24,6 +24,8 @@ const product: Product = {
   priceUnit: null,
   pricePer: null,
   isStaple: false,
+  isFood: true,
+  trackStock: true,
   gramsPerPiece: null,
   gramsPerMl: null,
   suggestedCategory: null,

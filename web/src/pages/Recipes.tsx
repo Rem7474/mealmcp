@@ -716,7 +716,7 @@ function RecipeForm({ recipe, onDone }: { recipe?: Recipe; onDone: (id?: number)
 
   return (
     <Card title={recipe ? t('recipes.form.editTitle') : t('recipes.form.newTitle')}>
-      <ProductDatalist />
+      <ProductDatalist foodOnly />
       <form onSubmit={submit} className="space-y-3">
         <Input
           required
