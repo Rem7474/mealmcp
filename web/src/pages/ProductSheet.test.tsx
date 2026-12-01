@@ -178,4 +178,56 @@ describe('ProductSheet', () => {
     const nutCall = calls.find((c) => c.method === 'PUT' && c.path === '/products/7/nutrition')?.body as Record<string, unknown>;
     expect(nutCall).toEqual({ code: '3017620422003' });
   });
+
+  it('shows unit price history, cheapest shop, high-price warning, and free-form note', async () => {
+    const history = (extra: object) => ({
+      status: 200,
+      body: {
+        productId: 7,
+        name: 'Chickpeas',
+        per: 'kg',
+        latestCents: 300,
+        averageCents: 233,
+        minCents: 200,
+        maxCents: 300,
+        trend: 'up',
+        count: 3,
+        alternative: null,
+        byStore: [{ store: 'Leclerc', latestCents: 200, averageCents: 200, count: 1 }],
+        observations: [{ id: 1, date: '2030-03-05', store: 'Leclerc', source: 'receipt', cents: 200 }],
+        cheapestStore: 'Leclerc',
+        high: true,
+        freeform: null,
+        ...extra,
+      },
+    });
+    mockApi({
+      'GET /products/7': {
+        status: 200,
+        body: { stock: { total: 0, unit: 'g', plenty: false, lines: [] }, waste: { times: 0, totalCostCents: 0 }, usedInRecipes: [] },
+      },
+      'GET /products/7/prices': history({}),
+    });
+
+    const { unmount } = renderApp(<ProductSheet product={product} onClose={() => {}} />);
+    expect(await screen.findByText('Rising')).toBeInTheDocument();
+    expect(screen.getByText('Cheapest at Leclerc')).toBeInTheDocument();
+    expect(screen.getByText(/Well above its usual price/)).toBeInTheDocument();
+    unmount();
+
+    mockApi({
+      'GET /products/7': {
+        status: 200,
+        body: { stock: { total: 0, unit: 'g', plenty: false, lines: [] }, waste: { times: 0, totalCostCents: 0 }, usedInRecipes: [] },
+      },
+      'GET /products/7/prices': history({
+        per: null,
+        cheapestStore: null,
+        high: false,
+        freeform: { unit: 'can', latestCents: 180, trend: 'up' },
+      }),
+    });
+    renderApp(<ProductSheet product={product} onClose={() => {}} />);
+    expect(await screen.findByText(/Followed as typed.*per can/)).toBeInTheDocument();
+  });
 });
