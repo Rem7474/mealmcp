@@ -251,27 +251,37 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone?: 
           ))}
         </ul>
       )}
-      <form onSubmit={saveManual} className="flex flex-wrap items-center gap-2">
-        <span className="text-muted">{t('nutrition.manualHelp')}</span>
-        {(['kcal', 'protein', 'carbs', 'sugars', 'fat', 'saturatedFat', 'fiber', 'salt'] as const).map((k) => (
-          <Input
-            key={k}
-            inputMode="decimal"
-            placeholder={k === 'kcal' ? 'kcal' : t(`nutrition.${k}` as MessageKey)}
-            aria-label={t(`nutrition.${k}Aria` as MessageKey, { name: product.name })}
-            value={manual[k]}
-            onChange={(e) => setManual({ ...manual, [k]: e.target.value })}
-            className="h-8 w-20 px-2 text-right"
-          />
-        ))}
-        <Button type="submit" compact disabled={pending}>
-          {t('nutrition.save')}
-        </Button>
-        {nutrition && (
-          <Button type="button" variant="ghost" compact disabled={pending} onClick={() => void save({})}>
-            {t('nutrition.clear')}
+      <form onSubmit={saveManual} className="space-y-2.5">
+        <p className="text-xs font-medium text-muted">{t('nutrition.manualHelp')}</p>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {(['kcal', 'protein', 'carbs', 'sugars', 'fat', 'saturatedFat', 'fiber', 'salt'] as const).map((k) => {
+            const label = k === 'kcal' ? 'kcal' : `${t(`nutrition.${k}` as MessageKey)} (g)`;
+            return (
+              <label key={k} className="block min-w-0">
+                <span className="mb-1 block truncate text-xs text-muted" title={label}>
+                  {label}
+                </span>
+                <Input
+                  inputMode="decimal"
+                  aria-label={t(`nutrition.${k}Aria` as MessageKey, { name: product.name })}
+                  value={manual[k]}
+                  onChange={(e) => setManual({ ...manual, [k]: e.target.value })}
+                  className="h-9 w-full px-2.5 text-right text-sm tabular-nums"
+                />
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" compact disabled={pending}>
+            {t('nutrition.save')}
           </Button>
-        )}
+          {nutrition && (
+            <Button type="button" variant="ghost" compact disabled={pending} onClick={() => void save({})}>
+              {t('nutrition.clear')}
+            </Button>
+          )}
+        </div>
       </form>
       <p className="text-xs text-muted">{t('nutrition.credit')}</p>
     </div>

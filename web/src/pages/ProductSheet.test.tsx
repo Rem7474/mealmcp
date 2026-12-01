@@ -251,6 +251,8 @@ describe('ProductSheet', () => {
     renderApp(<ProductSheet product={withBarcode} onClose={() => {}} />);
 
     expect(await screen.findByText(/110 kcal · P 6\.5 \(typed by hand\)/)).toBeInTheDocument();
+    expect(screen.getByText('Protein (g)')).toBeInTheDocument();
+    expect(screen.getByText('Carbs (g)')).toBeInTheDocument();
     expect(screen.getByLabelText('Calories per 100 g of Chickpeas')).toHaveValue('110');
     expect(screen.getByLabelText('Protein per 100 g of Chickpeas')).toHaveValue('6.5');
 
