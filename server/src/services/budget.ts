@@ -1,13 +1,21 @@
 import { and, asc, desc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
-import { expenseItems, expenses, households, products } from '../db/schema.js';
-import { isFoodProduct } from '../domain/categories.js';
+import { expenseItems, expenses, households, priceObservations, products } from '../db/schema.js';
+import { guessCategory, isFoodProduct, tracksStock } from '../domain/categories.js';
 import { toNetFrame } from '../domain/convert.js';
 import { today } from '../domain/dates.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
 import { costCents, toCents } from '../domain/pricing.js';
-import type { budgetSet, expenseList, expenseRecord, productPrice, recipeAvailability, spendingSummary } from '../domain/schemas.js';
+import type {
+  budgetSet,
+  expenseList,
+  expenseRecord,
+  expenseUpdate,
+  productPrice,
+  recipeAvailability,
+  spendingSummary,
+} from '../domain/schemas.js';
 import { toBase } from '../domain/units.js';
 import type { PlannerService } from './planner.js';
 import type { PriceService } from './prices.js';
@@ -81,7 +89,7 @@ export function createBudgetService(
               source: 'receipt',
               expenseId: expense.id,
             });
-          if (addToStock && item.quantity !== undefined)
+          if (addToStock && item.quantity !== undefined && tracksStock(product))
             stock.add({ name: item.name, quantity: item.quantity, unit: item.unit, location, price: item.price });
         }
         return expense.id;
@@ -120,6 +128,68 @@ export function createBudgetService(
         .all();
     },
 
+    updateExpense(input: z.infer<typeof expenseUpdate>) {
+      const existing = svc.getExpense(input.id);
+      const date = input.date ?? existing.date;
+      const store = input.store === undefined ? existing.store : input.store;
+      const note = input.note === undefined ? existing.note : input.note;
+      const prepared =
+        input.items !== undefined
+          ? input.items.map((item) => {
+              const product = productService.findOrCreate(item.name, item.unit);
+              const base = item.quantity !== undefined ? toBase(item.quantity, item.unit ?? product.defaultUnit) : null;
+              return { product, base, priceCents: toCents(item.price) };
+            })
+          : null;
+      const totalCents =
+        input.total !== undefined
+          ? toCents(input.total)
+          : prepared && prepared.length > 0
+            ? prepared.reduce((sum, l) => sum + l.priceCents, 0)
+            : existing.totalCents;
+
+      db.transaction(() => {
+        db.update(expenses)
+          .set({ date, store, note, totalCents })
+          .where(and(mine, eq(expenses.id, input.id)))
+          .run();
+        if (prepared !== null) {
+          db.delete(expenseItems).where(eq(expenseItems.expenseId, input.id)).run();
+          db.delete(priceObservations)
+            .where(and(eq(priceObservations.householdId, hid), eq(priceObservations.expenseId, input.id)))
+            .run();
+          for (const { product, base, priceCents } of prepared) {
+            db.insert(expenseItems)
+              .values({
+                expenseId: input.id,
+                productId: product.id,
+                name: product.name,
+                quantity: base?.quantity ?? null,
+                unit: base?.unit ?? null,
+                priceCents,
+              })
+              .run();
+            if (base && base.quantity > 0 && priceCents > 0)
+              prices.record({
+                productId: product.id,
+                unitPrice: priceCents / base.quantity,
+                priceUnit: base.unit,
+                date,
+                store: store ?? undefined,
+                source: 'receipt',
+                expenseId: input.id,
+              });
+          }
+        } else if (date !== existing.date || store !== existing.store) {
+          db.update(priceObservations)
+            .set({ date, store })
+            .where(and(eq(priceObservations.householdId, hid), eq(priceObservations.expenseId, input.id)))
+            .run();
+        }
+      });
+      return svc.getExpense(input.id);
+    },
+
     deleteExpense(id: number) {
       svc.getExpense(id);
       db.delete(expenses)
@@ -150,17 +220,7 @@ export function createBudgetService(
         .groupBy(sql`substr(${expenses.date}, 1, 7)`)
         .orderBy(sql`substr(${expenses.date}, 1, 7)`)
         .all();
-      // Per category, from receipt lines (a line without a known category is "uncategorised").
-      const byCategory = db
-        .select({ category: products.category, totalCents: sql<number>`sum(${expenseItems.priceCents})` })
-        .from(expenseItems)
-        .innerJoin(expenses, eq(expenses.id, expenseItems.expenseId))
-        .leftJoin(products, eq(products.id, expenseItems.productId))
-        .where(where)
-        .groupBy(products.category)
-        .orderBy(desc(sql`sum(${expenseItems.priceCents})`))
-        .all();
-      // Food vs non-food split from itemised receipt lines.
+      // Itemised receipt lines: feed both per-category totals (using guessed aisle when unset) and food vs non-food split.
       const itemised = db
         .select({
           name: expenseItems.name,
@@ -173,12 +233,18 @@ export function createBudgetService(
         .leftJoin(products, eq(products.id, expenseItems.productId))
         .where(where)
         .all();
+      const catTotals = new Map<string | null, number>();
       let foodCents = 0;
       let nonFoodCents = 0;
       for (const row of itemised) {
+        const cat = row.category ?? guessCategory(row.name);
+        catTotals.set(cat, (catTotals.get(cat) ?? 0) + row.priceCents);
         if (isFoodProduct({ name: row.name, category: row.category, isFood: row.isFood })) foodCents += row.priceCents;
         else nonFoodCents += row.priceCents;
       }
+      const byCategory = [...catTotals.entries()]
+        .map(([category, totalCents]) => ({ category, totalCents }))
+        .sort((a, b) => b.totalCents - a.totalCents);
       // Purchases recorded with a total only (no receipt lines) cannot be split by category.
       const notItemisedCents =
         db

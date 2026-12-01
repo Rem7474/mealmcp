@@ -109,4 +109,73 @@ describe('ProductSheet', () => {
     const priceCall = calls.find((c) => c.method === 'POST' && c.path === '/products/price')?.body as Record<string, unknown>;
     expect(priceCall).toMatchObject({ name: 'Chickpeas', price: 2.5, quantity: 1, unit: 'g', store: 'Biocoop' });
   });
+
+  it('looks up a barcode on Open Food Facts, prefills fields, and saves nutrition on click', async () => {
+    const { calls } = mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: {
+          user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' },
+          registrationOpen: false,
+        },
+      },
+      'GET /settings': { status: 200, body: { nutrition: { enabled: true } } },
+      'GET /products/7': {
+        status: 200,
+        body: { product, stock: [], stockTotals: [], price: null, waste: { count: 0, totalCents: 0 }, usedInRecipes: [] },
+      },
+      'GET /products/7/prices': {
+        status: 200,
+        body: {
+          productId: 7,
+          name: 'Chickpeas',
+          per: null,
+          latestCents: null,
+          averageCents: null,
+          minCents: null,
+          maxCents: null,
+          trend: null,
+          count: 0,
+          alternative: null,
+          byStore: [],
+          cheapestStore: null,
+          high: false,
+          freeform: null,
+          observations: [],
+        },
+      },
+      'GET /catalog/products/3017620422003?lang=en&refresh=true': {
+        status: 200,
+        body: {
+          code: '3017620422003',
+          known: null,
+          hit: {
+            code: '3017620422003',
+            name: 'Pois chiches bio',
+            genericName: null,
+            brand: 'Bonduelle',
+            brands: 'Bonduelle',
+            packSize: { size: 400, unit: 'g', count: 1 },
+            per100: { kcal: 120, protein: 7 },
+          },
+          suggestions: [],
+        },
+      },
+      'PUT /products/7/nutrition': { status: 200, body: product },
+    });
+
+    renderApp(<ProductSheet product={product} onClose={() => {}} />);
+
+    await userEvent.type(screen.getByLabelText('Barcode'), '3017620422003');
+    await userEvent.click(screen.getByRole('button', { name: 'Look up on Open Food Facts' }));
+
+    expect(await screen.findByText('Pois chiches bio · Bonduelle')).toBeInTheDocument();
+    expect(screen.getByLabelText('Brand')).toHaveValue('Bonduelle');
+    await userEvent.click(screen.getByRole('button', { name: 'Use name “Pois chiches bio”' }));
+    expect(screen.getByLabelText('Name')).toHaveValue('Pois chiches bio');
+    await userEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));
+
+    const nutCall = calls.find((c) => c.method === 'PUT' && c.path === '/products/7/nutrition')?.body as Record<string, unknown>;
+    expect(nutCall).toEqual({ code: '3017620422003' });
+  });
 });

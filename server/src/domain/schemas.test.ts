@@ -20,6 +20,7 @@ describe('schemas barrel', () => {
         'equipmentUpdate',
         'expenseList',
         'expenseRecord',
+        'expenseUpdate',
         'idParam',
         'mealContext',
         'mealHistory',

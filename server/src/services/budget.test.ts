@@ -97,7 +97,7 @@ describe('budget', () => {
       ['Market', 500],
     ]);
     expect(summary.byCategory).toEqual([
-      { category: null, totalCents: 300 },
+      { category: 'hygiene', totalCents: 300 },
       { category: 'Dry goods', totalCents: 200 },
     ]);
     expect(svc.budget.listExpenses({ from: '2030-02-01' })).toHaveLength(1);

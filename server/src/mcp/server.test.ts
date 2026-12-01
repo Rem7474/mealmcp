@@ -62,5 +62,10 @@ describe('MCP tools', () => {
 
     const summary = JSON.parse((await call('get_spending_summary', { from: '2000-01-01', to: '2099-12-31' })).text);
     expect(summary).toMatchObject({ foodCents: 300, nonFoodCents: 650 });
+
+    const edited = JSON.parse(
+      (await call('update_expense', { id: done.expenseId, store: 'Biocoop', note: 'Corrected', total: 10.0 })).text,
+    );
+    expect(edited).toMatchObject({ id: done.expenseId, store: 'Biocoop', note: 'Corrected', totalCents: 1000 });
   });
 });

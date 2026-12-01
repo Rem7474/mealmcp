@@ -103,6 +103,7 @@ export interface CatalogHit {
   brand: string | null;
   brands: string | null;
   packSize: { size: number; unit: 'g' | 'ml'; count: number } | null;
+  per100?: NutrientValues | null;
 }
 
 /** Answer of `GET /catalog/products/:code`: what the household already knows, else the catalogue's entry. */

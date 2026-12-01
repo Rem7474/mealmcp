@@ -1,9 +1,11 @@
+import { Barcode } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, useAction } from '../api';
-import { type MessageKey, useT } from '../i18n';
-import type { HouseholdSettings, NutrientValues, NutritionHit, Product, RecipeNutritionInfo } from '../types';
+import { type MessageKey, useI18n, useT } from '../i18n';
+import type { CatalogLookup, HouseholdSettings, NutrientValues, NutritionHit, Product, RecipeNutritionInfo } from '../types';
 import { Badge, Button, Input } from '../ui';
+import { CameraScan, canScan, cleanCode, isCode } from './Scan';
 import { parseQty } from './shared';
 
 /** The nutrition module is optional (household setting): nothing here shows or calls out until it is on. */
@@ -90,12 +92,13 @@ export function RecipeNutrition({ id }: { id: number }) {
 
 /** Per-product values: looked up on Open Food Facts (only the product name is sent) or typed by hand. Shown in the product sheet. */
 export function ProductEditor({ product, onDone }: { product: Product; onDone: () => void }) {
-  const t = useT();
+  const { t, lang } = useI18n();
   const { run, pending } = useAction();
   const [query, setQuery] = useState(product.name);
   const [hits, setHits] = useState<NutritionHit[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [manual, setManual] = useState({
     kcal: '',
     protein: '',
@@ -107,8 +110,29 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
     salt: '',
   });
 
+  const lookupCode = async (raw: string) => {
+    const code = cleanCode(raw);
+    if (!isCode(code)) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await api.get<CatalogLookup>(`/catalog/products/${encodeURIComponent(code)}?lang=${lang}&refresh=true`);
+      setHits(res.hit?.per100 ? [{ code: res.hit.code, name: res.hit.name, brands: res.hit.brands, per100: res.hit.per100 }] : []);
+    } catch (err) {
+      setHits(null);
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const search = async (e: FormEvent) => {
     e.preventDefault();
+    const cleaned = cleanCode(query);
+    if (cleaned === query.trim() && isCode(cleaned)) {
+      await lookupCode(cleaned);
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -139,6 +163,26 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
 
   return (
     <div className="mt-2 space-y-3 rounded-lg bg-ink/5 p-3">
+      {product.barcodes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {product.barcodes.map((b) => (
+            <Button key={b.code} compact disabled={busy || pending} onClick={() => void lookupCode(b.code)}>
+              <Barcode size={14} />
+              {t('nutrition.fromBarcode', { code: b.code })}
+            </Button>
+          ))}
+        </div>
+      )}
+      {scanning && (
+        <CameraScan
+          onCode={(code) => {
+            setScanning(false);
+            setQuery(code);
+            void lookupCode(code);
+          }}
+          onClose={() => setScanning(false)}
+        />
+      )}
       <form onSubmit={search} className="flex flex-wrap gap-2">
         <Input
           required
@@ -148,6 +192,11 @@ export function ProductEditor({ product, onDone }: { product: Product; onDone: (
           aria-label={t('nutrition.searchAria', { name: product.name })}
           className="min-w-0 flex-1 basis-48"
         />
+        {canScan() && !scanning && (
+          <Button type="button" onClick={() => setScanning(true)} aria-label={t('stock.scan.start')}>
+            <Barcode size={16} />
+          </Button>
+        )}
         <Button type="submit" disabled={busy}>
           {t('nutrition.search')}
         </Button>

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isoDate, location, money, productName, unit } from './shared.js';
+import { id, isoDate, location, money, productName, unit } from './shared.js';
 
 const expenseItem = z.object({
   name: productName,
@@ -21,6 +21,15 @@ export const expenseRecord = z.object({
   total: money.optional().describe('Amount actually paid. Defaults to the sum of the item prices; set it when discounts apply'),
   addToStock: z.boolean().default(false).describe('Also put the lines that have a quantity into the stock'),
   location: location.default('pantry').describe('Where stocked items go when addToStock is true'),
+});
+
+export const expenseUpdate = z.object({
+  id,
+  date: isoDate.optional().describe('Updated purchase date (YYYY-MM-DD)'),
+  store: z.string().trim().min(1).max(80).nullable().optional().describe('Updated shop name, or null to clear'),
+  note: z.string().max(300).nullable().optional().describe('Updated note, or null to clear'),
+  total: money.optional().describe('Updated amount actually paid'),
+  items: z.array(expenseItem).max(200).optional().describe('Replaces the receipt lines when provided'),
 });
 
 export const expenseList = z.object({

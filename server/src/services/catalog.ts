@@ -170,13 +170,14 @@ export function createCatalogService(household: number, products: ProductService
 
   const svc = {
     /** One item by barcode: what we already know, else the catalogue's answer and the products it could belong to. */
-    async product(code: string, lang?: string) {
+    async product(code: string, lang?: string, refresh = false) {
       const gtin = normalizeGtin(code);
       if (!gtin) throw new ValidationError('Expected a barcode (digits only)');
       const known = knownAs(gtin);
-      if (known) return { code: gtin, known, hit: null as CatalogHit | null, suggestions: [] as { id: number; name: string }[] };
+      if (known && !refresh)
+        return { code: gtin, known, hit: null as CatalogHit | null, suggestions: [] as { id: number; name: string }[] };
       const hit = await client.product(gtin, lang);
-      return { code: gtin, known: null, hit, suggestions: hit ? matches(hit) : [] };
+      return { code: gtin, known, hit, suggestions: hit ? matches(hit) : [] };
     },
 
     /** Candidates for a name, each marked with the product the household already ties its code to, if any. */

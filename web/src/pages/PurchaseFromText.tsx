@@ -17,6 +17,8 @@ interface ParsedPurchaseLine {
   price: number | null;
   match: 'barcode' | 'name' | 'close' | 'new' | 'unknown';
   onList: boolean;
+  isFood?: boolean;
+  trackStock?: boolean;
   include: boolean;
 }
 
@@ -34,6 +36,7 @@ interface Draft {
   include: boolean;
   match: ParsedPurchaseLine['match'];
   onList: boolean;
+  isFood: boolean;
 }
 
 const MATCH_LABEL = {
@@ -59,7 +62,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
     total: '',
     date: '',
   });
-  const [done, setDone] = useState<{ added: number; removed: number } | null>(null);
+  const [done, setDone] = useState<{ added: number; skipped: number; removed: number } | null>(null);
 
   // Offered only when the household's AI server answers and has a model.
   const { data: ai } = useQuery({ queryKey: ['ai', 'status'], queryFn: () => api.get<AiStatus>('/ai/status'), retry: false });
@@ -79,6 +82,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
         include: l.include,
         match: l.match,
         onList: l.onList,
+        isFood: l.isFood !== false,
       })),
     );
   };
@@ -102,8 +106,8 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
         ...(meta.date ? { date: meta.date } : {}),
         ...(num(meta.total) >= 0 ? { total: num(meta.total) } : {}),
       }),
-    )) as { addedToStock: number; removedFromList: number };
-    setDone({ added: result.addedToStock, removed: result.removedFromList });
+    )) as { addedToStock: number; skippedStock?: number; removedFromList: number };
+    setDone({ added: result.addedToStock, skipped: result.skippedStock ?? 0, removed: result.removedFromList });
   };
 
   return (
@@ -112,8 +116,9 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
         <div className="space-y-3 py-2 text-sm">
           <p className="flex items-center gap-2 text-base">
             <CheckCircle size={20} className="text-accent" />
-            {t('purchase.done', { n: done.added })}
+            {done.added > 0 || done.skipped === 0 ? t('purchase.done', { n: done.added }) : t('purchase.doneNonFood', { n: done.skipped })}
           </p>
+          {done.added > 0 && done.skipped > 0 && <p className="text-muted">{t('purchase.skippedNonFood', { n: done.skipped })}</p>}
           {done.removed > 0 && <p className="text-muted">{t('purchase.removed', { n: done.removed })}</p>}
           <Button onClick={onClose}>{t('app.close')}</Button>
         </div>
@@ -171,6 +176,7 @@ export function PurchaseFromText({ onClose }: { onClose: () => void }) {
                     </label>
                     <Badge tone={d.match === 'new' || d.match === 'unknown' ? 'warn' : 'accent'}>{t(MATCH_LABEL[d.match])}</Badge>
                     {d.onList && <Badge>{t('purchase.onList')}</Badge>}
+                    {!d.isFood && <Badge>{t('shopping.nonFood.badge')}</Badge>}
                   </div>
                   <div className="grid grid-cols-[1fr_5rem_5rem_5.5rem] gap-2 max-sm:grid-cols-2">
                     <Input
