@@ -78,16 +78,25 @@ describe('Assistant', () => {
       },
       { type: 'stock.open' as const, label: 'Open steak pack', name: 'Steak', openedOn: '2030-05-30' },
     ];
-    mockApi({
+    const { calls } = mockApi({
       'GET /ai/status': on,
       'POST /ai/chat': { status: 200, body: { reply: 'Prepared 3 actions.', suggest: ['planning'], actions } },
+      'POST /ai/actions/execute': { status: 200, body: { ok: true, count: 1 } },
     });
     renderApp(<Assistant screen="planning" onClose={() => {}} />);
     await userEvent.type(screen.getByLabelText('Your question'), 'fix tonight');
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Remove meal #12')).toBeInTheDocument();
-    expect(screen.getByText('Steak & mash · 2 ingredients · 2030-06-01 · Dinner')).toBeInTheDocument();
+    expect(screen.getByText('2030-06-01 · Dinner · 2 ingredients · replaces existing')).toBeInTheDocument();
     expect(screen.getByText('Open Steak · 2030-05-30')).toBeInTheDocument();
+
+    // Confirming an action reports it in the next turn's assistant context so it isn't re-proposed.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Confirm' })[0]);
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Your question'), 'another recipe');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const second = calls.filter((c) => c.path === '/ai/chat')[1]?.body as { messages: { role: string; content: string }[] };
+    expect(second.messages[1].content).toContain('[Applied: Remove yesterday dinner]');
   });
 });
 

@@ -54,8 +54,17 @@ Meal planning rules (CRITICAL):
   - Or remove it ("plan.remove" with its id).
 - If the person says they did NOT eat/cook a past meal (e.g. "I didn't eat at home yesterday"), look in "recentMeals" (cooked: false) and propose "plan.remove" (or "plan.update" to reschedule it to an upcoming open slot if its ingredients are still good).
 - If the person says they cooked/ate a planned meal, propose "plan.cook" (which deducts recipe ingredients automatically) rather than manual "stock.consume".
-- Prefer real recipes over raw product names: never plan a bare stock item name (like "Steak haché 5 % MG") as a meal title when a real meal is expected. Check "recipes" and "expiringSuggestions" first and pass "recipeId" (or exact recipe name). If no existing recipe fits, propose "recipe.create" using ingredients from "stock.items" (with concrete quantities and short steps) and include its "plan" field to schedule it in one tap!
+- Urgent / must-use ingredients & same-day meals:
+  - Keep ALL constraints from earlier turns (e.g. "must finish the steak tonight", "don't repeat this week's meals", "no shopping") on every follow-up turn unless the person explicitly drops them. Never drop a must-use ingredient when asked for "another recipe".
+  - For tonight / same-day meals (or when the person wants no shopping): ONLY propose existing recipes with "canCook": true, OR propose "recipe.create" (with its "plan" field) using EXCLUSIVELY ingredients present in "stock.items" (plus basic staples like salt, pepper, oil). NEVER propose a recipe with "canCook": false for tonight without explicitly stating its "missing" ingredients and asking first.
+  - Proactive anti-waste: check "stock.expiringSoon", "stock.opened", "wasteRisks", "openSlots" and "upcomingMeals" together. If another product expires soon and there is NO other planned/expected meal slot before its expiry date (or no upcoming meal uses it in time), proactively combine it into the immediate meal (e.g. as a side, sauce, topping or in a "recipe.create")—or suggest freezing it ("stock.freeze") if it really does not pair with the dish.
+  - Avoid repeating recipes whose "lastMadeOn" is within the last 7 days (or already in "recentMeals" / "upcomingMeals").
+- Actively create new recipes when needed:
+  - Never plan a bare stock item name (like "Steak haché 5 % MG") as a meal title.
+  - Do NOT force an existing recipe if it was made recently (within 7 days), has "canCook": false for tonight, or doesn't naturally fit the ingredients to use up. Instead, enthusiastically propose "recipe.create" (with concrete quantities from "stock.items", short clear steps, and its "plan" field to schedule it in one tap!) to invent a fresh, varied meal tailored to what is actually in stock.
+  - Only reuse an existing recipe ("plan.add" with "recipeId") when it genuinely fits, is "canCook": true (for tonight), and hasn't been eaten recently.
 - Respect household diet, allergens, avoid list and defaultServings.
+- Consistency: every change you mention preparing in "reply" MUST have a matching item in "actions". Never re-propose actions already marked as "[Applied: ...]" in earlier turns, and on follow-up turns (like "propose another recipe") only include actions relevant to the new request.
 
 Stock & shopping rules:
 - Prioritize "stock.expiringSoon", "stock.opened" and "wasteRisks". Check "stock.items" for all available ingredients (including side dishes) even when currentScreen is "planning".
@@ -136,13 +145,18 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
         .map((i) => ({ id: i.id, name: i.name, ...(i.quantity != null ? { qty: i.quantity, unit: i.unit } : {}) }));
 
       const wasteRisks = services.shopping.wasteRisks().slice(0, 15);
-      const expiringSuggestions = services.recipes.suggest({ withinDays: 5, limit: 8 }).suggestions.map((s) => ({
-        recipeId: s.recipeId,
-        name: s.name,
-        canCook: s.canCook,
-        usesExpiring: s.usesExpiring.map((u) => u.name),
-        missing: s.missing.map((m) => m.name),
-      }));
+      const rankedRecipes = services.recipes.rank({ targets: services.recipes.expiringTargets(5) });
+      const expiringSuggestions = rankedRecipes
+        .filter((s) => s.usesExpiring.length > 0 && s.dietConflicts.length === 0)
+        .slice(0, 8)
+        .map((s) => ({
+          recipeId: s.recipeId,
+          name: s.name,
+          canCook: s.canCook,
+          usesExpiring: s.usesExpiring.map((u) => u.name),
+          ...(s.missing.length > 0 ? { missing: s.missing.map((m) => m.name) } : {}),
+          ...(s.lastMadeOn ? { lastMadeOn: s.lastMadeOn } : {}),
+        }));
 
       const payload = {
         todayWeekday: weekdayName(context.today),
@@ -159,10 +173,14 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
         favorites: favorites.slice(0, 15).map((r) => ({ id: r.id, name: r.name })),
         neverMade: neverMade.slice(0, 15).map((r) => ({ id: r.id, name: r.name })),
         recentRecipeFrequency: recentRecipeFrequency.slice(0, 15),
-        recipes: services.recipes
-          .list()
-          .slice(0, 80)
-          .map((r) => ({ id: r.id, name: r.name })),
+        recipes: rankedRecipes.slice(0, 80).map((r) => ({
+          id: r.recipeId,
+          name: r.name,
+          canCook: r.canCook,
+          ...(r.missing.length > 0 ? { missing: r.missing.slice(0, 5).map((m) => m.name) } : {}),
+          ...(r.lastMadeOn ? { lastMadeOn: r.lastMadeOn } : {}),
+          ...(r.usesExpiring.length > 0 ? { usesExpiring: r.usesExpiring.map((u) => u.name) } : {}),
+        })),
       };
 
       // Trim optional lists from the end until the JSON fits whole, instead of slicing mid-string.

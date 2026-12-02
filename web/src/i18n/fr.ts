@@ -902,6 +902,7 @@ export const fr: Messages = {
   'assistant.intro':
     'Demandez quoi cuisiner, dictez vos courses ou prenez une photo. L’assistant propose des actions en 1 tap que vous confirmez avant toute modification.',
   'assistant.ask': 'Votre question',
+  'assistant.placeholder': 'Posez une question, ajustez votre planning…',
   'assistant.send': 'Envoyer',
   'assistant.clear': 'Nouveau chat',
   'assistant.thinking': 'L’assistant réfléchit…',

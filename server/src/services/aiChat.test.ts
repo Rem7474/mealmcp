@@ -129,8 +129,21 @@ describe('the assistant chat', () => {
     expect(planned[0].recipeName).toBe('Pasta');
   });
 
-  it('includes full stock, expiring items, shopping list and weekday in planning screen context', async () => {
+  it('includes full stock, expiring items, recipe availability, shopping list and weekday in planning screen context', async () => {
     svc.stock.add({ name: 'Steak haché', quantity: 2, unit: 'piece', location: 'fridge', expiresOn: '2099-01-01' });
+    svc.recipes.create({
+      name: 'Steak simple',
+      servings: 1,
+      ingredients: [{ name: 'Steak haché', quantity: 1, unit: 'piece' }],
+    });
+    svc.recipes.create({
+      name: 'Fajitas steak',
+      servings: 1,
+      ingredients: [
+        { name: 'Steak haché', quantity: 1, unit: 'piece' },
+        { name: 'Tortillas', quantity: 2, unit: 'piece' },
+      ],
+    });
     svc.shopping.add({ name: 'Bread', quantity: 1, unit: 'piece' });
     const { chat: c, sent } = chat({ reply: 'ok' });
     await c.reply(aiChat.parse({ messages: [{ role: 'user', content: 'plan tonight' }], screen: 'planning' }));
@@ -139,11 +152,14 @@ describe('the assistant chat', () => {
       currentScreen: string;
       stock: { items: { name: string }[] };
       shoppingList: { name: string }[];
+      recipes: { name: string; canCook: boolean; missing?: string[] }[];
     };
     expect(parsed.todayWeekday).toMatch(/day$/);
     expect(parsed.currentScreen).toBe('planning');
     expect(parsed.stock.items.map((i) => i.name)).toContain('Steak haché');
     expect(parsed.shoppingList.map((i) => i.name)).toContain('Bread');
+    expect(parsed.recipes.find((r) => r.name === 'Steak simple')?.canCook).toBe(true);
+    expect(parsed.recipes.find((r) => r.name === 'Fajitas steak')).toMatchObject({ canCook: false, missing: ['Tortillas'] });
   });
 
   it('executes planning replace/update/remove/cook, recipe.create, stock open/update/freeze/discard and shopping actions', () => {

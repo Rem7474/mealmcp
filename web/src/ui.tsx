@@ -118,14 +118,26 @@ export function Disclose({ summary, children, className = '' }: { summary: React
   );
 }
 
-export function Badge({ tone = 'muted', children }: { tone?: 'muted' | 'warn' | 'danger' | 'accent'; children: ReactNode }) {
+export function Badge({
+  tone = 'muted',
+  className = '',
+  children,
+}: {
+  tone?: 'muted' | 'warn' | 'danger' | 'accent';
+  className?: string;
+  children: ReactNode;
+}) {
   const tones = {
     muted: 'bg-surface-high text-ink/85',
     warn: 'bg-warn/15 text-warn',
     danger: 'bg-danger/15 text-danger',
     accent: 'bg-accent/20 text-accent-soft',
   };
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
+  return (
+    <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]} ${className}`}>
+      {children}
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -234,7 +246,21 @@ function useSwipeToClose(dialog: RefObject<HTMLDialogElement | null>, body: RefO
  * centred dialog on a wide screen. It is a native <dialog>, so focus is trapped, Escape closes it and the page
  * behind stays still. Mount it only while it is open.
  */
-export function Sheet({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Sheet({
+  title,
+  onClose,
+  headerActions,
+  footer,
+  variant = 'modal',
+  children,
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  headerActions?: ReactNode;
+  footer?: ReactNode;
+  variant?: 'modal' | 'drawer';
+  children: ReactNode;
+}) {
   const t = useT();
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
@@ -253,6 +279,7 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
     if (!r || (r.width === 0 && r.height === 0)) return false;
     return clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom;
   };
+  const drawer = variant === 'drawer';
   return (
     <dialog
       ref={ref}
@@ -276,22 +303,39 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
       }
       onKeyDown={(e) => e.key === 'Escape' && typeof ref.current?.showModal !== 'function' && onClose()}
       {...swipe}
-      className="sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex sm:m-auto sm:max-w-lg sm:rounded-3xl"
+      className={
+        drawer
+          ? 'sheet m-0 mt-auto h-[92dvh] max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex md:mt-0 md:ml-auto md:h-[100dvh] md:max-h-[100dvh] md:max-w-xl md:rounded-none md:rounded-l-3xl'
+          : 'sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex sm:m-auto sm:max-w-lg sm:rounded-3xl'
+      }
     >
-      <div className="flex shrink-0 touch-none justify-center pt-2 sm:hidden" aria-hidden="true">
+      <div className={`flex shrink-0 touch-none justify-center pt-2 ${drawer ? 'md:hidden' : 'sm:hidden'}`} aria-hidden="true">
         <div className="h-1 w-10 rounded-full bg-control" />
       </div>
-      <header className="flex touch-none items-center justify-between gap-3 px-5 pt-3 pb-2">
-        <h2 id={titleId} className="text-2xl">
+      <header
+        className={`flex shrink-0 touch-none items-center justify-between gap-2 px-4 pt-3 pb-2.5 sm:px-5 ${drawer ? 'border-b border-line' : ''}`}
+      >
+        <h2 id={titleId} className="min-w-0 truncate text-xl sm:text-2xl">
           {title}
         </h2>
-        <Button variant="ghost" className="-mr-2 w-11 px-0! sm:w-9" aria-label={t('app.close')} onClick={onClose}>
-          <X size={18} />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
+          <Button variant="ghost" className="-mr-2 w-11 px-0! sm:w-9" aria-label={t('app.close')} onClick={onClose}>
+            <X size={18} />
+          </Button>
+        </div>
       </header>
-      <div ref={body} className="overscroll-contain overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div
+        ref={body}
+        className={`flex-1 overscroll-contain overflow-y-auto px-4 sm:px-5 ${footer ? 'py-3' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'}`}
+      >
         {children}
       </div>
+      {footer && (
+        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+          {footer}
+        </div>
+      )}
     </dialog>
   );
 }

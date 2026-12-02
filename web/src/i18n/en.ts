@@ -896,6 +896,7 @@ export const en = {
   'assistant.intro':
     'Ask what to cook, dictate groceries or snap a photo. The assistant proposes 1-tap actions you confirm before anything changes.',
   'assistant.ask': 'Your question',
+  'assistant.placeholder': 'Ask a question, adjust your meal plan…',
   'assistant.send': 'Send',
   'assistant.clear': 'New chat',
   'assistant.thinking': 'The assistant is thinking…',
