@@ -97,6 +97,20 @@ export interface LlmTarget {
 
 export const GEMINI_OPENAI_URL = new URL('https://generativelanguage.googleapis.com/v1beta/openai');
 
+const GEMINI_EXCLUDED = /(embedding|imagen|veo|lyria|aqa|tts|audio|robotics|computer-use|learnlm|deep-research|nano-banana)/i;
+const GEMINI_PRIORITY = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-pro'];
+
+/** Google's /models endpoint prefixes ids with `models/`, whereas /chat/completions rejects that prefix with 404. */
+export const normalizeGeminiModel = (id: string) => id.replace(/^models\//, '');
+
+function sortGeminiModels(ids: string[]): string[] {
+  const rank = (id: string) => {
+    const idx = GEMINI_PRIORITY.indexOf(id);
+    return idx >= 0 ? idx : GEMINI_PRIORITY.length;
+  };
+  return [...new Set(ids)].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+}
+
 /**
  * One client for any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, Google Gemini...).
  * The address comes from the server's own configuration or a fixed provider preset, never an arbitrary user URL.
@@ -133,8 +147,9 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
 
     const runChat = (args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> =>
       queue(async () => {
+        const model = base?.hostname === GEMINI_OPENAI_URL.hostname ? normalizeGeminiModel(args.model) : args.model;
         const body = {
-          model: args.model,
+          model,
           stream: false,
           temperature: 0.2,
           ...(args.json ? { response_format: { type: 'json_object' } } : {}),
@@ -172,7 +187,12 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
         if (!base) throw new AiError('The AI server is not configured');
         const body = await call(`${baseHref}/models`);
         const data = isRecord(body) && Array.isArray(body.data) ? body.data : [];
-        return data.flatMap((m) => (isRecord(m) && typeof m.id === 'string' ? [m.id] : []));
+        const raw = data.flatMap((m) => (isRecord(m) && typeof m.id === 'string' ? [m.id] : []));
+        if (base.hostname === GEMINI_OPENAI_URL.hostname) {
+          const chatOnly = raw.map(normalizeGeminiModel).filter((id) => /^(gemini|gemma)-/i.test(id) && !GEMINI_EXCLUDED.test(id));
+          return sortGeminiModels(chatOnly);
+        }
+        return raw;
       },
 
       /**
