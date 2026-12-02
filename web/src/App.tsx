@@ -44,6 +44,8 @@ const NAV: NavItem[] = [
 ];
 // The bar under the thumb has room for five: the budget is reached from the home page and from the account.
 const PHONE_NAV = NAV.filter(({ id }) => id !== 'budget');
+// Tabs that show a bottom-right primary floating button on narrow screens, so the AI button stacks above it.
+const TABS_WITH_FAB = new Set<TabId>(['planning', 'stock', 'recipes', 'shopping', 'budget']);
 const initials = (name: string) =>
   name
     .split(/\s+/)
@@ -214,7 +216,13 @@ function Shell({ user }: { user: User }) {
           onClick={() => setAsking(true)}
           aria-label={t('assistant.open.button')}
           title={t('assistant.open.button')}
-          className="fixed right-4 bottom-20 z-20 flex size-13 cursor-pointer items-center justify-center rounded-full bg-accent text-surface shadow-lg transition-transform hover:scale-105 active:scale-95 sm:right-6 sm:bottom-6"
+          className={`fixed right-4 z-20 flex size-13 cursor-pointer items-center justify-center rounded-full bg-accent text-surface shadow-lg transition-transform hover:scale-105 active:scale-95 sm:right-6 ${
+            TABS_WITH_FAB.has(tab)
+              ? tab === 'shopping'
+                ? 'bottom-[calc(9.25rem+env(safe-area-inset-bottom))] sm:bottom-22 lg:bottom-6'
+                : 'bottom-[calc(9.25rem+env(safe-area-inset-bottom))] sm:bottom-6'
+              : 'bottom-[calc(5rem+env(safe-area-inset-bottom))] sm:bottom-6'
+          }`}
         >
           <ChatCircleDots size={26} weight="fill" />
         </button>

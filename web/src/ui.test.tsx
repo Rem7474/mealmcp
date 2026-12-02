@@ -2,7 +2,7 @@ import { fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from './test/utils';
-import { ActionPopover, ConfirmDialog, Sheet } from './ui';
+import { ActionPopover, ConfirmDialog, Fab, Sheet } from './ui';
 
 beforeEach(() => {
   try {
@@ -107,5 +107,22 @@ describe('ConfirmDialog and ActionPopover', () => {
     renderApp(<ActionPopover label="More" actions={[{ key: 'edit', label: 'Edit', run }]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Edit', hidden: true }));
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('portals Fab to document.body so animated ancestors cannot trap fixed positioning', async () => {
+    vi.useRealTimers();
+    const onClick = vi.fn();
+    const { container } = renderApp(
+      <div className="stagger">
+        <div>
+          <Fab label="Add item" onClick={onClick} />
+        </div>
+      </div>,
+    );
+    const fab = screen.getByRole('button', { name: 'Add item' });
+    expect(fab.parentElement).toBe(document.body);
+    expect(container.contains(fab)).toBe(false);
+    await userEvent.click(fab);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from './i18n';
 
 const field =
@@ -505,7 +506,7 @@ export function Field({
 
 /** The one main action of a screen on a phone: a squircle button within thumb reach, above the tab bar. */
 export function Fab({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
+  const button = (
     <button
       type="button"
       aria-label={label}
@@ -516,4 +517,6 @@ export function Fab({ label, onClick }: { label: string; onClick: () => void }) 
       <Plus size={24} weight="bold" />
     </button>
   );
+  // Portalled to document.body so animated ancestors (e.g. `.stagger` transforms) never trap `position: fixed`.
+  return typeof document === 'undefined' ? button : createPortal(button, document.body);
 }

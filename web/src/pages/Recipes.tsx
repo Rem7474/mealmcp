@@ -1,11 +1,11 @@
-import { Heart, Play, Plus } from '@phosphor-icons/react';
+import { Heart, Play } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, useAction } from '../api';
 import { formatDate, formatMoney, formatQty, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
 import type { Availability, MealType, Produce, Recipe, RecipeCost, RecipeStats, RecipeSummary, Seasonal } from '../types';
-import { Accordion, Badge, Button, Card, ConfirmDialog, Empty, Field, Input, Select, Sheet, Stars, useWide } from '../ui';
+import { Accordion, Badge, Button, Card, ConfirmDialog, Empty, Fab, Field, Input, Select, Sheet, Stars, useWide } from '../ui';
 import { CookingMode } from './CookingMode';
 import { RecipeNutrition } from './Nutrition';
 import { StarterRecipesCard } from './Starter';
@@ -207,17 +207,7 @@ export function Recipes() {
       {/* Seasonal produce is a side note: it comes after the recipes, not before them. */}
       <SeasonCard />
       {/* Phones: the main action floats within thumb reach, like on the planning. */}
-      {selected === null && (
-        <button
-          type="button"
-          aria-label={t('recipes.new')}
-          title={t('recipes.new')}
-          onClick={() => setView({ mode: 'edit' })}
-          className="fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-10 grid size-14 cursor-pointer place-items-center rounded-full bg-accent text-accent-ink active:scale-95 sm:hidden"
-        >
-          <Plus size={24} weight="bold" />
-        </button>
-      )}
+      {selected === null && <Fab label={t('recipes.new')} onClick={() => setView({ mode: 'edit' })} />}
     </div>
   );
 
