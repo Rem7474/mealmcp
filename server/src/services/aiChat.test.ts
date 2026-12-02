@@ -68,7 +68,7 @@ describe('the assistant chat', () => {
     const dataMsg = sent[0][1].content;
     expect(dataMsg).toContain('milk');
     expect(dataMsg).not.toContain('"model"');
-    expect(dataMsg.length).toBeLessThan(12_000 + 50);
+    expect(dataMsg.length).toBeLessThan(20_000 + 50);
     expect(() => JSON.parse(dataMsg.replace(/^Household data:\n/, ''))).not.toThrow();
   });
 
@@ -127,6 +127,88 @@ describe('the assistant chat', () => {
     const planned = svc.planner.list({ from: '2030-05-05', to: '2030-05-05' });
     expect(planned).toHaveLength(1);
     expect(planned[0].recipeName).toBe('Pasta');
+  });
+
+  it('includes full stock, expiring items, shopping list and weekday in planning screen context', async () => {
+    svc.stock.add({ name: 'Steak haché', quantity: 2, unit: 'piece', location: 'fridge', expiresOn: '2099-01-01' });
+    svc.shopping.add({ name: 'Bread', quantity: 1, unit: 'piece' });
+    const { chat: c, sent } = chat({ reply: 'ok' });
+    await c.reply(aiChat.parse({ messages: [{ role: 'user', content: 'plan tonight' }], screen: 'planning' }));
+    const parsed = JSON.parse(sent[0][1].content.replace(/^Household data:\n/, '')) as {
+      todayWeekday: string;
+      currentScreen: string;
+      stock: { items: { name: string }[] };
+      shoppingList: { name: string }[];
+    };
+    expect(parsed.todayWeekday).toMatch(/day$/);
+    expect(parsed.currentScreen).toBe('planning');
+    expect(parsed.stock.items.map((i) => i.name)).toContain('Steak haché');
+    expect(parsed.shoppingList.map((i) => i.name)).toContain('Bread');
+  });
+
+  it('executes planning replace/update/remove/cook, recipe.create, stock open/update/freeze/discard and shopping actions', () => {
+    const { chat: c } = chat({ reply: 'ok' });
+    svc.stock.add({ name: 'Steak', quantity: 2, unit: 'piece', location: 'fridge' });
+    svc.stock.add({ name: 'Potatoes', quantity: 500, unit: 'g', location: 'pantry' });
+
+    // Create recipe and plan it in one tap, replacing an existing meal in the same slot.
+    const oldMeal = svc.planner.add({ date: '2030-06-01', mealType: 'dinner', title: 'Chili' });
+    c.executeAction({
+      type: 'recipe.create',
+      label: 'Create & plan Steak & potatoes',
+      name: 'Steak & potatoes',
+      servings: 1,
+      ingredients: [
+        { name: 'Steak', quantity: 1, unit: 'piece' },
+        { name: 'Potatoes', quantity: 250, unit: 'g' },
+      ],
+      steps: [{ text: 'Cook steak and potatoes.' }],
+      plan: { date: '2030-06-01', mealType: 'dinner', replace: true },
+    });
+    const june1 = svc.planner.list({ from: '2030-06-01', to: '2030-06-01' });
+    expect(june1).toHaveLength(1);
+    expect(june1[0].id).not.toBe(oldMeal.id);
+    expect(june1[0].recipeName).toBe('Steak & potatoes');
+
+    // Move meal to next day, then cook it (deducts ingredients from stock).
+    c.executeAction({ type: 'plan.update', label: 'Move to June 2', id: june1[0].id, date: '2030-06-02', mealType: 'dinner' });
+    expect(svc.planner.list({ from: '2030-06-01', to: '2030-06-01' })).toHaveLength(0);
+    const june2 = svc.planner.list({ from: '2030-06-02', to: '2030-06-02' });
+    expect(june2).toHaveLength(1);
+
+    c.executeAction({ type: 'plan.cook', label: 'Cook meal', id: june2[0].id });
+    expect(svc.planner.get(june2[0].id).cooked).toBe(true);
+
+    // plan.add with replace replaces an uncooked meal, and plan.remove deletes one.
+    svc.planner.add({ date: '2030-06-03', mealType: 'lunch', title: 'Old lunch' });
+    c.executeAction({ type: 'plan.add', label: 'Replace lunch', date: '2030-06-03', mealType: 'lunch', title: 'New lunch', replace: true });
+    const june3 = svc.planner.list({ from: '2030-06-03', to: '2030-06-03' });
+    expect(june3).toHaveLength(1);
+    expect(june3[0].title).toBe('New lunch');
+    c.executeAction({ type: 'plan.remove', label: 'Remove lunch', id: june3[0].id });
+    expect(svc.planner.list({ from: '2030-06-03', to: '2030-06-03' })).toHaveLength(0);
+
+    // Stock open, update, freeze, thaw, discard.
+    svc.stock.add({ name: 'Milk', quantity: 1000, unit: 'ml', location: 'fridge' });
+    c.executeAction({ type: 'stock.open', label: 'Open milk', name: 'Milk', remaining: 800, shelfLifeDays: 4 });
+    expect(svc.stock.list().find((s) => s.name === 'Milk')?.opened).toBe(true);
+    c.executeAction({ type: 'stock.update', label: 'Update milk', name: 'Milk', quantity: 500 });
+    expect(svc.stock.list().find((s) => s.name === 'Milk')?.quantity).toBe(500);
+
+    svc.stock.add({ name: 'Chicken', quantity: 400, unit: 'g', location: 'fridge' });
+    c.executeAction({ type: 'stock.freeze', label: 'Freeze chicken', name: 'Chicken', action: 'freeze' });
+    expect(svc.stock.list().find((s) => s.name === 'Chicken')?.frozen).toBe(true);
+    c.executeAction({ type: 'stock.freeze', label: 'Thaw chicken', name: 'Chicken', action: 'thaw' });
+    expect(svc.stock.list().find((s) => s.name === 'Chicken')?.thawed).toBe(true);
+    c.executeAction({ type: 'stock.discard', label: 'Discard chicken', name: 'Chicken', reason: 'expired' });
+    expect(svc.stock.list().find((s) => s.name === 'Chicken')).toBeUndefined();
+
+    // Shopping remove & generate.
+    svc.shopping.add({ name: 'Butter', quantity: 250, unit: 'g' });
+    c.executeAction({ type: 'shopping.remove', label: 'Remove butter', name: 'Butter' });
+    expect(svc.shopping.list()).toHaveLength(0);
+    const gen = c.executeAction({ type: 'shopping.generate', label: 'Generate list', from: '2030-06-01', to: '2030-06-07' });
+    expect(gen.ok).toBe(true);
   });
 
   it('sends an attached photo when vision is supported, and refuses when vision is disabled', async () => {

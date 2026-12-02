@@ -62,6 +62,33 @@ describe('Assistant', () => {
     expect(await screen.findByText('Done')).toBeInTheDocument();
     expect(calls.find((c) => c.path === '/ai/actions/execute')?.body).toEqual(action);
   });
+
+  it('renders localized details for planning, recipe and stock actions', async () => {
+    const actions = [
+      { type: 'plan.remove' as const, label: 'Remove yesterday dinner', id: 12 },
+      {
+        type: 'recipe.create' as const,
+        label: 'Create & plan Steak & mash',
+        name: 'Steak & mash',
+        ingredients: [
+          { name: 'Steak', quantity: 1, unit: 'piece' },
+          { name: 'Potatoes', quantity: 250, unit: 'g' },
+        ],
+        plan: { date: '2030-06-01', mealType: 'dinner' as const, replace: true },
+      },
+      { type: 'stock.open' as const, label: 'Open steak pack', name: 'Steak', openedOn: '2030-05-30' },
+    ];
+    mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Prepared 3 actions.', suggest: ['planning'], actions } },
+    });
+    renderApp(<Assistant screen="planning" onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'fix tonight');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Remove meal #12')).toBeInTheDocument();
+    expect(screen.getByText('Steak & mash · 2 ingredients · 2030-06-01 · Dinner')).toBeInTheDocument();
+    expect(screen.getByText('Open Steak · 2030-05-30')).toBeInTheDocument();
+  });
 });
 
 describe('Home and the assistant', () => {

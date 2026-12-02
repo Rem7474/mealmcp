@@ -102,17 +102,54 @@ async function compressImage(file: File): Promise<string> {
   }
 }
 
-function actionDetails(action: AiAction): string {
+function actionDetails(action: AiAction, t: ReturnType<typeof useT>): string {
+  const meal = (mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack') => t(`meal.${mealType}`);
   switch (action.type) {
     case 'shopping.add':
     case 'stock.add':
       return action.items
         .map((i) => [i.quantity != null ? `${i.quantity}${i.unit ? ` ${i.unit}` : ''}` : null, i.name].filter(Boolean).join(' '))
         .join(', ');
+    case 'shopping.remove':
+      return t('assistant.action.shoppingRemove', { name: action.name ?? `#${action.id ?? ''}` });
+    case 'shopping.generate':
+      return t('assistant.action.shoppingGenerate', { from: action.from, to: action.to });
     case 'stock.consume':
       return `${action.quantity}${action.unit ? ` ${action.unit}` : ''} ${action.name}`;
+    case 'stock.open':
+      return [t('assistant.action.openPack', { name: action.name ?? `#${action.id ?? ''}` }), action.openedOn ?? null]
+        .filter(Boolean)
+        .join(' · ');
+    case 'stock.update':
+      return [action.name ?? `#${action.id ?? ''}`, action.quantity != null ? `${action.quantity}` : null, action.expiresOn ?? null]
+        .filter(Boolean)
+        .join(' · ');
+    case 'stock.freeze':
+      return t(action.action === 'thaw' ? 'assistant.action.thaw' : 'assistant.action.freeze', {
+        name: action.name ?? `#${action.id ?? ''}`,
+      });
+    case 'stock.discard':
+      return t('assistant.action.discard', { name: action.name ?? `#${action.id ?? ''}` });
     case 'plan.add':
-      return `${action.date} · ${action.mealType}${action.title ? ` · ${action.title}` : ''}`;
+      return [action.date, meal(action.mealType), action.title ?? null, action.replace ? t('assistant.action.replace') : null]
+        .filter(Boolean)
+        .join(' · ');
+    case 'plan.update':
+      return [t('assistant.action.moveMeal', { id: action.id }), action.date ?? null, action.mealType ? meal(action.mealType) : null]
+        .filter(Boolean)
+        .join(' · ');
+    case 'plan.remove':
+      return t('assistant.action.removeMeal', { id: action.id });
+    case 'plan.cook':
+      return t('assistant.action.cookMeal', { id: action.id });
+    case 'recipe.create':
+      return [
+        action.name,
+        t('assistant.action.recipeIngredients', { count: action.ingredients.length }),
+        action.plan ? `${action.plan.date} · ${meal(action.plan.mealType)}` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
   }
 }
 
@@ -289,7 +326,7 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
                     <div key={j} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-2.5">
                       <div className="min-w-0">
                         <p className="font-semibold text-ink">{action.label}</p>
-                        <p className="truncate text-xs text-muted">{actionDetails(action)}</p>
+                        <p className="truncate text-xs text-muted">{actionDetails(action, t)}</p>
                       </div>
                       {done ? (
                         <Badge tone="accent">

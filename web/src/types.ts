@@ -579,12 +579,33 @@ export type AiAction =
   | {
       type: 'shopping.add';
       label: string;
-      items: { name: string; quantity?: number | null; unit?: string }[];
+      items: { name: string; quantity?: number | null; unit?: string; nonFood?: boolean }[];
+    }
+  | {
+      type: 'shopping.remove';
+      label: string;
+      id?: number;
+      name?: string;
+    }
+  | {
+      type: 'shopping.generate';
+      label: string;
+      from: string;
+      to: string;
+      includeLowStock?: boolean;
     }
   | {
       type: 'stock.add';
       label: string;
-      items: { name: string; quantity?: number; unit?: string; location?: Location; expiresOn?: string | null }[];
+      items: {
+        name: string;
+        quantity?: number;
+        unit?: string;
+        location?: Location;
+        expiresOn?: string | null;
+        opened?: boolean;
+        openedOn?: string;
+      }[];
     }
   | {
       type: 'stock.consume';
@@ -594,6 +615,42 @@ export type AiAction =
       unit?: string;
     }
   | {
+      type: 'stock.open';
+      label: string;
+      id?: number;
+      name?: string;
+      remaining?: number;
+      shelfLifeDays?: number;
+      openedOn?: string;
+    }
+  | {
+      type: 'stock.update';
+      label: string;
+      id?: number;
+      name?: string;
+      quantity?: number;
+      location?: Location;
+      expiresOn?: string | null;
+      openedOn?: string;
+      note?: string | null;
+    }
+  | {
+      type: 'stock.freeze';
+      label: string;
+      id?: number;
+      name?: string;
+      action: 'freeze' | 'thaw';
+      quantity?: number;
+    }
+  | {
+      type: 'stock.discard';
+      label: string;
+      id?: number;
+      name?: string;
+      quantity?: number;
+      reason?: 'expired' | 'spoiled' | 'leftover' | 'other';
+    }
+  | {
       type: 'plan.add';
       label: string;
       date: string;
@@ -601,6 +658,38 @@ export type AiAction =
       recipeId?: number | null;
       title?: string | null;
       servings?: number;
+      replace?: boolean;
+    }
+  | {
+      type: 'plan.update';
+      label: string;
+      id: number;
+      date?: string;
+      mealType?: MealType;
+      servings?: number;
+    }
+  | {
+      type: 'plan.remove';
+      label: string;
+      id: number;
+    }
+  | {
+      type: 'plan.cook';
+      label: string;
+      id: number;
+    }
+  | {
+      type: 'recipe.create';
+      label: string;
+      name: string;
+      description?: string | null;
+      servings?: number;
+      prepMinutes?: number;
+      cookMinutes?: number;
+      tags?: string[];
+      ingredients: { name: string; quantity?: number; unit?: string; toTaste?: boolean }[];
+      steps?: { text: string; durationMinutes?: number; temperatureC?: number; appliance?: string }[];
+      plan?: { date: string; mealType: MealType; servings?: number; replace?: boolean } | null;
     };
 
 export interface StarterProduct {
