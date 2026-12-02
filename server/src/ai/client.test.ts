@@ -186,8 +186,9 @@ describe('chat and JSON', () => {
           data: [
             { id: 'models/embedding-001' },
             { id: 'models/imagen-3.0-generate-002' },
-            { id: 'models/gemini-2.0-flash' },
-            { id: 'models/gemini-2.5-flash' },
+            { id: 'models/gemini-3.8-live' },
+            { id: 'models/gemini-3.5-flash-lite' },
+            { id: 'models/gemini-flash-lite-latest' },
             { id: 'models/gemini-2.5-flash-preview-tts' },
           ],
         },
@@ -195,9 +196,9 @@ describe('chat and JSON', () => {
       'POST /v1beta/openai/chat/completions': () => reply('ok'),
     });
     const llm = createLlmClient(config({ baseUrl: new URL('https://generativelanguage.googleapis.com/v1beta/openai') }), f);
-    expect(await llm.listIds()).toEqual(['gemini-2.5-flash', 'gemini-2.0-flash']);
-    await llm.chat({ household: 1, model: 'models/gemini-2.5-flash', messages: [{ role: 'user', content: 'hi' }] });
+    expect(await llm.listIds()).toEqual(['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']);
+    await llm.chat({ household: 1, model: 'models/gemini-flash-lite-latest', messages: [{ role: 'user', content: 'hi' }] });
     const sent = JSON.parse(String(seen.find((c) => c.url.endsWith('/chat/completions'))?.init.body));
-    expect(sent.model).toBe('gemini-2.5-flash');
+    expect(sent.model).toBe('gemini-flash-lite-latest');
   });
 });

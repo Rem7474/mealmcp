@@ -53,7 +53,9 @@ export function AiCard({ user }: { user: User }) {
       .map((m) => (
         <option key={m.id} value={m.id}>
           {m.id}
-          {s.provider === 'gemini' && m.id === 'gemini-2.5-flash' ? ` · ${t('ai.recommended')}` : ''}
+          {s.provider === 'gemini' && (m.id === 'gemini-flash-lite-latest' || m.id === 'gemini-3.5-flash-lite')
+            ? ` · ${t('ai.recommended')}`
+            : ''}
           {m.vision === 'yes' ? ` · ${t('ai.images')}` : ''}
         </option>
       ));

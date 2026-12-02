@@ -38,7 +38,14 @@ export interface AiStatus {
   vision: Capability;
 }
 
-const GEMINI_PREFERRED = ['gemini-2.5-flash', 'models/gemini-2.5-flash', 'gemini-2.0-flash', 'models/gemini-2.0-flash', 'gemini-1.5-flash'];
+const GEMINI_PREFERRED = [
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemini-2.5-flash',
+];
 
 function pickDefaultGeminiModel(models: ModelInfo[]): string | null {
   for (const candidate of GEMINI_PREFERRED) {

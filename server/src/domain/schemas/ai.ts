@@ -26,6 +26,13 @@ export const aiChat = z.object({
 });
 
 const label = z.string().trim().min(1).max(160);
+const optionalUnit = z.preprocess((v) => (v === null || v === '' ? undefined : v), unit.optional());
+const optionalLocation = z.preprocess((v) => (v === null || v === '' ? undefined : v), location.optional());
+const optionalIsoDate = z.preprocess((v) => (v === '' ? null : v), isoDate.nullable().optional());
+const optionalPositive = z.preprocess(
+  (v) => (v === null || v === '' ? undefined : v),
+  z.coerce.number().positive().max(1_000_000).optional(),
+);
 
 export const aiAction = z.discriminatedUnion('type', [
   z.object({
@@ -35,8 +42,8 @@ export const aiAction = z.discriminatedUnion('type', [
       .array(
         z.object({
           name: productName,
-          quantity: z.coerce.number().positive().max(1_000_000).nullable().optional(),
-          unit: unit.optional(),
+          quantity: optionalPositive.nullable(),
+          unit: optionalUnit,
         }),
       )
       .min(1)
@@ -49,10 +56,10 @@ export const aiAction = z.discriminatedUnion('type', [
       .array(
         z.object({
           name: productName,
-          quantity: z.coerce.number().positive().max(1_000_000).optional(),
-          unit: unit.optional(),
-          location: location.optional(),
-          expiresOn: isoDate.nullable().optional(),
+          quantity: optionalPositive,
+          unit: optionalUnit,
+          location: optionalLocation,
+          expiresOn: optionalIsoDate,
         }),
       )
       .min(1)
@@ -63,16 +70,16 @@ export const aiAction = z.discriminatedUnion('type', [
     label,
     name: productName,
     quantity: z.coerce.number().positive().max(1_000_000),
-    unit: unit.optional(),
+    unit: optionalUnit,
   }),
   z.object({
     type: z.literal('plan.add'),
     label,
     date: isoDate,
     mealType: z.enum(MEAL_TYPES),
-    recipeId: id.nullable().optional(),
-    title: z.string().trim().min(1).max(160).nullable().optional(),
-    servings: z.coerce.number().int().positive().max(100).optional(),
+    recipeId: z.preprocess((v) => (v === '' ? null : v), id.nullable().optional()),
+    title: z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).max(160).nullable().optional()),
+    servings: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.number().int().positive().max(100).optional()),
   }),
 ]);
 

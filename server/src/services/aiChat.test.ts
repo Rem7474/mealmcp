@@ -149,4 +149,28 @@ describe('the assistant chat', () => {
     await c.reply(say('hello'));
     expect(JSON.stringify(sent[0])).not.toContain('AIza-super-secret-key-12345');
   });
+
+  it('drops malformed actions instead of failing the reply, and logs AI errors', async () => {
+    const { chat: c } = chat({
+      reply: 'Here you go.',
+      suggest: null,
+      actions: [
+        { type: 'unknown.action', label: 'Bad' },
+        { type: 'shopping.add', label: 'Add milk', items: [{ name: 'Milk', quantity: 1, unit: null }] },
+      ],
+    });
+    const out = await c.reply(say('add milk'));
+    expect(out.reply).toBe('Here you go.');
+    expect(out.suggest).toEqual([]);
+    expect(out.actions).toHaveLength(1);
+    expect(out.actions[0].type).toBe('shopping.add');
+
+    const warnings: unknown[] = [];
+    await expect(
+      chat('not json').chat.reply(say('hi'), {
+        warn: (msg, fields) => warnings.push({ msg, fields }),
+      }),
+    ).rejects.toThrow(/usable answer/);
+    expect(warnings).toHaveLength(1);
+  });
 });

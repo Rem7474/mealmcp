@@ -126,7 +126,7 @@ export const en = {
   'ai.unreachable': 'Server unreachable',
   'ai.unreachableHelp': 'The AI server does not answer. Ask whoever runs this app to check LLM_BASE_URL.',
   'ai.geminiUnreachableHelp': 'Google Gemini did not accept the request. Check your API key and try again.',
-  'ai.geminiModelHint': 'Recommended (free tier): gemini-2.5-flash (balanced) or gemini-2.5-flash-lite (faster).',
+  'ai.geminiModelHint': 'Recommended (free tier): gemini-flash-lite-latest or gemini-3.5-flash-lite.',
   'ai.recommended': 'recommended',
   'ai.textModel': 'Model',
   'ai.visionModel': 'Model for images',

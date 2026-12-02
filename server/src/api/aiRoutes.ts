@@ -55,7 +55,7 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
   r.post('/ai/chat', sessionOnly, async (req, res) => {
     const { householdId } = req.user!;
     limit.hit(`ai:${householdId}`);
-    res.json(await createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).reply(aiChat.parse(req.body)));
+    res.json(await createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).reply(aiChat.parse(req.body), req.log));
   });
 
   // Executes a single Action Card explicitly confirmed by the user in the assistant chat.

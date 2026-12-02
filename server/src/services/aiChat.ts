@@ -11,8 +11,25 @@ export const SCREENS = ['planning', 'recipes', 'stock', 'shopping'] as const;
 
 const answer = z.object({
   reply: z.string().trim().min(1).max(2000),
-  suggest: z.array(z.enum(SCREENS)).max(3).default([]),
-  actions: z.array(aiAction).max(5).default([]),
+  suggest: z
+    .array(z.enum(SCREENS))
+    .max(3)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  actions: z
+    .array(z.unknown())
+    .max(10)
+    .nullable()
+    .optional()
+    .transform((items) =>
+      (items ?? [])
+        .flatMap((item) => {
+          const parsed = aiAction.safeParse(item);
+          return parsed.success ? [parsed.data] : [];
+        })
+        .slice(0, 5),
+    ),
 });
 
 const MAX_CONTEXT_CHARS = 12_000;
@@ -38,9 +55,11 @@ Rules:
  * Conversational assistant on top of the household's own data. It answers questions, reads optional photos,
  * and proposes structured 1-tap Action Cards that are only executed when the user explicitly confirms them.
  */
+type Log = { warn: (message: string, fields?: Record<string, unknown>) => void };
+
 export function createAiChat(_llm: LlmClient, ai: AiService, services: Services, household: number) {
   return {
-    async reply({ messages, screen, image }: z.infer<typeof aiChat>) {
+    async reply({ messages, screen, image }: z.infer<typeof aiChat>, log?: Log) {
       const status = await ai.status();
       const model = image ? (status.visionModel ?? status.textModel) : status.textModel;
       if (!status.text || !model) throw new ValidationError('The AI server is not available for this household');
@@ -87,7 +106,10 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
           answer,
         );
       } catch (err) {
-        if (err instanceof AiError) throw new ValidationError('The AI server did not give a usable answer, try again');
+        if (err instanceof AiError) {
+          log?.warn('AI chat failed', { reason: err.message, cause: err.cause });
+          throw new ValidationError('The AI server did not give a usable answer, try again');
+        }
         throw err;
       }
     },
