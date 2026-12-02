@@ -56,7 +56,7 @@ type Log = { warn: (message: string, fields?: Record<string, unknown>) => void }
  */
 const activeRuns = new Map<number, AbortController>();
 
-export function createAiWeekPlan(llm: LlmClient, ai: AiService, services: Services, household: number, onUpdate?: () => void) {
+export function createAiWeekPlan(_llm: LlmClient, ai: AiService, services: Services, household: number, onUpdate?: () => void) {
   return {
     async start(input: z.infer<typeof aiWeekPlanStart>, userId: number | null, log?: Log) {
       const status = await ai.status();
@@ -99,7 +99,7 @@ export function createAiWeekPlan(llm: LlmClient, ai: AiService, services: Servic
             if (controller.signal.aborted) return;
             let result: AiSlotResult = { failed: true };
             try {
-              const out = await llm.json(
+              const out = await ai.client().json(
                 {
                   household,
                   model,

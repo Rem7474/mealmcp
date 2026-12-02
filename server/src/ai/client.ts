@@ -89,174 +89,201 @@ function createQueue(max: number) {
   };
 }
 
+export interface LlmTarget {
+  baseUrl: URL;
+  apiKey?: string;
+  vision?: 'auto' | 'true' | 'false';
+}
+
+export const GEMINI_OPENAI_URL = new URL('https://generativelanguage.googleapis.com/v1beta/openai');
+
 /**
- * One client for any OpenAI-compatible server (Ollama, LM Studio, llama.cpp...). It only sends text and images in and
- * reads text out: no tools, no fetching. The address comes from the server's own configuration, never from a user.
+ * One client for any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, Google Gemini...).
+ * The address comes from the server's own configuration or a fixed provider preset, never an arbitrary user URL.
  */
 export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
-  const base = config.baseUrl;
-  const baseHref = base ? trimSlashes(base.href) : '';
   const queue = createQueue(config.maxConcurrent);
   const busy = new Set<number>();
-  let cached: { at: number; models: ModelInfo[] } | null = null;
+  const modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
 
-  const call = async (url: string, init: RequestInit = {}): Promise<unknown> => {
-    const headers: Record<string, string> = {
-      'content-type': 'application/json',
-      ...(config.apiKey ? { authorization: `Bearer ${config.apiKey}` } : {}),
-    };
-    let res: Response;
-    try {
-      res = await fetchImpl(url, { ...init, headers, redirect: 'error', signal: AbortSignal.timeout(config.timeoutMs) });
-    } catch (err) {
-      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      throw new AiError(timedOut ? 'The AI server took too long to answer' : 'The AI server cannot be reached', err);
-    }
-    if (!res.ok) throw new AiError(`The AI server answered with an error (${res.status})`);
-    try {
-      return await res.json();
-    } catch (err) {
-      throw new AiError('The AI server answered with something that is not JSON', err);
-    }
-  };
+  const buildClient = (target: { baseUrl: URL | null; apiKey?: string; vision: 'auto' | 'true' | 'false' }) => {
+    const base = target.baseUrl;
+    const baseHref = base ? trimSlashes(base.href) : '';
+    const cacheKey = `${baseHref}|${target.apiKey ? target.apiKey.slice(-6) : ''}`;
 
-  const runChat = (args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> =>
-    queue(async () => {
-      const body = {
-        model: args.model,
-        stream: false,
-        temperature: 0.2,
-        ...(args.json ? { response_format: { type: 'json_object' } } : {}),
-        messages: args.messages.map((m) => ({
-          role: m.role,
-          content: m.images?.length
-            ? [{ type: 'text', text: m.content }, ...m.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
-            : m.content,
-        })),
+    const call = async (url: string, init: RequestInit = {}): Promise<unknown> => {
+      const headers: Record<string, string> = {
+        'content-type': 'application/json',
+        ...(target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {}),
       };
-      const out = await call(`${baseHref}/chat/completions`, { method: 'POST', body: JSON.stringify(body) });
-      const content =
-        isRecord(out) && Array.isArray(out.choices) && isRecord(out.choices[0]) && isRecord(out.choices[0].message)
-          ? out.choices[0].message.content
-          : undefined;
-      if (typeof content !== 'string' || content.trim() === '') throw new AiError('The model gave an empty answer');
-      return content;
-    });
-
-  const client = {
-    get enabled() {
-      return base !== null;
-    },
-    get config() {
-      return config;
-    },
-
-    /** Model ids the server lists (`GET /v1/models`). */
-    async listIds(): Promise<string[]> {
-      if (!base) throw new AiError('The AI server is not configured');
-      const body = await call(`${baseHref}/models`);
-      const data = isRecord(body) && Array.isArray(body.data) ? body.data : [];
-      return data.flatMap((m) => (isRecord(m) && typeof m.id === 'string' ? [m.id] : []));
-    },
-
-    /**
-     * Whether a model reads images. Each server family reports it in its own place; anything not recognised is
-     * `unknown`, and `LLM_VISION` overrides what was found.
-     */
-    async visionOf(model: string): Promise<Capability> {
-      if (config.vision === 'true') return 'yes';
-      if (config.vision === 'false') return 'no';
-      if (!base) return 'unknown';
-      const root = rootOf(base);
-      // Ollama: POST /api/show lists capabilities (completion, vision, tools...).
+      let res: Response;
       try {
-        const shown = await call(`${root}/api/show`, { method: 'POST', body: JSON.stringify({ model }) });
-        if (isRecord(shown) && Array.isArray(shown.capabilities)) return shown.capabilities.includes('vision') ? 'yes' : 'no';
-      } catch {
-        /* not Ollama */
+        res = await fetchImpl(url, { ...init, headers, redirect: 'error', signal: AbortSignal.timeout(config.timeoutMs) });
+      } catch (err) {
+        const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+        throw new AiError(timedOut ? 'The AI server took too long to answer' : 'The AI server cannot be reached', err);
       }
-      // LM Studio: GET /api/v0/models gives each model a type (llm, vlm, embeddings).
+      if (!res.ok) throw new AiError(`The AI server answered with an error (${res.status})`);
       try {
-        const listed = await call(`${root}/api/v0/models`);
-        const entries = isRecord(listed) && Array.isArray(listed.data) ? listed.data : [];
-        const entry = entries.find((m) => isRecord(m) && m.id === model);
-        if (isRecord(entry) && typeof entry.type === 'string') return entry.type === 'vlm' ? 'yes' : 'no';
-      } catch {
-        /* not LM Studio */
+        return await res.json();
+      } catch (err) {
+        throw new AiError('The AI server answered with something that is not JSON', err);
       }
-      // llama.cpp serves one model and reports its modalities on /props.
-      try {
-        const props = await call(`${root}/props`);
-        if (isRecord(props) && isRecord(props.modalities) && typeof props.modalities.vision === 'boolean')
-          return props.modalities.vision ? 'yes' : 'no';
-      } catch {
-        /* not llama.cpp */
-      }
-      return 'unknown';
-    },
+    };
 
-    async models(): Promise<ModelInfo[]> {
-      const ids = await client.listIds();
-      return Promise.all(ids.map(async (id) => ({ id, vision: await client.visionOf(id) })));
-    },
+    const runChat = (args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> =>
+      queue(async () => {
+        const body = {
+          model: args.model,
+          stream: false,
+          temperature: 0.2,
+          ...(args.json ? { response_format: { type: 'json_object' } } : {}),
+          messages: args.messages.map((m) => ({
+            role: m.role,
+            content: m.images?.length
+              ? [{ type: 'text', text: m.content }, ...m.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
+              : m.content,
+          })),
+        };
+        const out = await call(`${baseHref}/chat/completions`, { method: 'POST', body: JSON.stringify(body) });
+        const content =
+          isRecord(out) && Array.isArray(out.choices) && isRecord(out.choices[0]) && isRecord(out.choices[0].message)
+            ? out.choices[0].message.content
+            : undefined;
+        if (typeof content !== 'string' || content.trim() === '') throw new AiError('The model gave an empty answer');
+        return content;
+      });
 
-    /** The same list, kept for a short while: the settings screen and the status check ask often. */
-    async cachedModels(ttlMs = 30_000): Promise<ModelInfo[]> {
-      if (cached && Date.now() - cached.at < ttlMs) return cached.models;
-      const models = await client.models();
-      cached = { at: Date.now(), models };
-      return models;
-    },
+    const client = {
+      get enabled() {
+        return base !== null;
+      },
+      get config() {
+        return config;
+      },
 
-    /**
-     * One chat completion. A household runs one job at a time and the server runs `maxConcurrent` in all, because local
-     * inference is expensive.
-     */
-    async chat(args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> {
-      if (!base) throw new AiError('The AI server is not configured');
-      if (busy.has(args.household)) throw new TooManyRequestsError('An AI request is already running for your household');
-      busy.add(args.household);
-      try {
-        return await runChat(args);
-      } finally {
-        busy.delete(args.household);
-      }
-    },
+      /** Creates a scoped client for a specific provider target (e.g. household Gemini key) sharing queue and concurrency limits. */
+      withTarget(next: LlmTarget) {
+        return buildClient({ baseUrl: next.baseUrl, apiKey: next.apiKey, vision: next.vision ?? 'auto' });
+      },
 
-    /**
-     * Asks for JSON and checks it against a schema. A model that does not honour JSON mode, or that gets a field wrong,
-     * gets one more try with the problem spelled out; after that the caller gets an error, never half-valid data.
-     */
-    async json<S extends z.ZodType>(args: { household: number; model: string; messages: ChatMessage[] }, schema: S): Promise<z.output<S>> {
-      if (!base) throw new AiError('The AI server is not configured');
-      if (busy.has(args.household)) throw new TooManyRequestsError('An AI request is already running for your household');
-      busy.add(args.household);
-      try {
-        let messages = args.messages;
-        let lastProblem = '';
-        for (let attempt = 0; attempt < 2; attempt++) {
-          const text = await runChat({ ...args, messages, json: true });
-          try {
-            const parsed = schema.safeParse(extractJson(text));
-            if (parsed.success) return parsed.data;
-            lastProblem = parsed.error.issues.map((i) => `${i.path.join('.') || 'value'}: ${i.message}`).join('; ');
-          } catch (err) {
-            if (!(err instanceof AiError)) throw err;
-            lastProblem = err.message;
-          }
-          messages = [
-            ...args.messages,
-            { role: 'assistant', content: text.slice(0, 4000) },
-            { role: 'user', content: `That answer was not valid (${lastProblem}). Answer again with only the corrected JSON.` },
-          ];
+      /** Model ids the server lists (`GET /v1/models`). */
+      async listIds(): Promise<string[]> {
+        if (!base) throw new AiError('The AI server is not configured');
+        const body = await call(`${baseHref}/models`);
+        const data = isRecord(body) && Array.isArray(body.data) ? body.data : [];
+        return data.flatMap((m) => (isRecord(m) && typeof m.id === 'string' ? [m.id] : []));
+      },
+
+      /**
+       * Whether a model reads images. Each server family reports it in its own place; anything not recognised is
+       * `unknown`, and `LLM_VISION` overrides what was found.
+       */
+      async visionOf(model: string): Promise<Capability> {
+        if (target.vision === 'true') return 'yes';
+        if (target.vision === 'false') return 'no';
+        if (!base) return 'unknown';
+        // Google Gemini multimodal models natively support vision.
+        if (base.hostname === GEMINI_OPENAI_URL.hostname) {
+          return /gemini/i.test(model) ? 'yes' : 'unknown';
         }
-        throw new AiError(`The model did not give a usable answer (${lastProblem})`);
-      } finally {
-        busy.delete(args.household);
-      }
-    },
+        const root = rootOf(base);
+        // Ollama: POST /api/show lists capabilities (completion, vision, tools...).
+        try {
+          const shown = await call(`${root}/api/show`, { method: 'POST', body: JSON.stringify({ model }) });
+          if (isRecord(shown) && Array.isArray(shown.capabilities)) return shown.capabilities.includes('vision') ? 'yes' : 'no';
+        } catch {
+          /* not Ollama */
+        }
+        // LM Studio: GET /api/v0/models gives each model a type (llm, vlm, embeddings).
+        try {
+          const listed = await call(`${root}/api/v0/models`);
+          const entries = isRecord(listed) && Array.isArray(listed.data) ? listed.data : [];
+          const entry = entries.find((m) => isRecord(m) && m.id === model);
+          if (isRecord(entry) && typeof entry.type === 'string') return entry.type === 'vlm' ? 'yes' : 'no';
+        } catch {
+          /* not LM Studio */
+        }
+        // llama.cpp serves one model and reports its modalities on /props.
+        try {
+          const props = await call(`${root}/props`);
+          if (isRecord(props) && isRecord(props.modalities) && typeof props.modalities.vision === 'boolean')
+            return props.modalities.vision ? 'yes' : 'no';
+        } catch {
+          /* not llama.cpp */
+        }
+        return 'unknown';
+      },
+
+      async models(): Promise<ModelInfo[]> {
+        const ids = await client.listIds();
+        return Promise.all(ids.map(async (id) => ({ id, vision: await client.visionOf(id) })));
+      },
+
+      /** The same list, kept for a short while: the settings screen and the status check ask often. */
+      async cachedModels(ttlMs = 30_000): Promise<ModelInfo[]> {
+        const hit = modelCache.get(cacheKey);
+        if (hit && Date.now() - hit.at < ttlMs) return hit.models;
+        const models = await client.models();
+        modelCache.set(cacheKey, { at: Date.now(), models });
+        return models;
+      },
+
+      /**
+       * One chat completion. A household runs one job at a time and the server runs `maxConcurrent` in all, because local
+       * inference is expensive.
+       */
+      async chat(args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> {
+        if (!base) throw new AiError('The AI server is not configured');
+        if (busy.has(args.household)) throw new TooManyRequestsError('An AI request is already running for your household');
+        busy.add(args.household);
+        try {
+          return await runChat(args);
+        } finally {
+          busy.delete(args.household);
+        }
+      },
+
+      /**
+       * Asks for JSON and checks it against a schema. A model that does not honour JSON mode, or that gets a field wrong,
+       * gets one more try with the problem spelled out; after that the caller gets an error, never half-valid data.
+       */
+      async json<S extends z.ZodType>(
+        args: { household: number; model: string; messages: ChatMessage[] },
+        schema: S,
+      ): Promise<z.output<S>> {
+        if (!base) throw new AiError('The AI server is not configured');
+        if (busy.has(args.household)) throw new TooManyRequestsError('An AI request is already running for your household');
+        busy.add(args.household);
+        try {
+          let messages = args.messages;
+          let lastProblem = '';
+          for (let attempt = 0; attempt < 2; attempt++) {
+            const text = await runChat({ ...args, messages, json: true });
+            try {
+              const parsed = schema.safeParse(extractJson(text));
+              if (parsed.success) return parsed.data;
+              lastProblem = parsed.error.issues.map((i) => `${i.path.join('.') || 'value'}: ${i.message}`).join('; ');
+            } catch (err) {
+              if (!(err instanceof AiError)) throw err;
+              lastProblem = err.message;
+            }
+            messages = [
+              ...args.messages,
+              { role: 'assistant', content: text.slice(0, 4000) },
+              { role: 'user', content: `That answer was not valid (${lastProblem}). Answer again with only the corrected JSON.` },
+            ];
+          }
+          throw new AiError(`The model did not give a usable answer (${lastProblem})`);
+        } finally {
+          busy.delete(args.household);
+        }
+      },
+    };
+    return client;
   };
-  return client;
+
+  return buildClient({ baseUrl: config.baseUrl, apiKey: config.apiKey, vision: config.vision });
 }
 
 export type LlmClient = ReturnType<typeof createLlmClient>;

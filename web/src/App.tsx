@@ -1,6 +1,7 @@
 import {
   BookOpen,
   CalendarBlank,
+  ChatCircleDots,
   CookingPot,
   House,
   IconContext,
@@ -16,6 +17,8 @@ import { ErrorContext, UnauthorizedError } from './api';
 import { LanguageSwitch, localizeError, useT } from './i18n';
 import { useLiveUpdates } from './live';
 import { Account } from './pages/Account';
+import { useAiStatus } from './pages/AiCard';
+import { Assistant, type ChatScreen } from './pages/Assistant';
 import { AuthPage, fetchMe, meKey } from './pages/AuthPage';
 import { Budget } from './pages/Budget';
 import { Consent } from './pages/Consent';
@@ -96,7 +99,9 @@ function Shell({ user }: { user: User }) {
   const t = useT();
   const queryClient = useQueryClient();
   const live = useLiveUpdates();
+  const { data: ai } = useAiStatus();
   const [tab, setTab] = useState<TabId>(initialTab);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Links such as #recipes/12 switch tab too.
   useEffect(() => {
@@ -203,6 +208,18 @@ function Shell({ user }: { user: User }) {
         </div>
       </main>
       <UndoHost />
+      {ai?.text && !asking && (
+        <button
+          type="button"
+          onClick={() => setAsking(true)}
+          aria-label={t('assistant.open.button')}
+          title={t('assistant.open.button')}
+          className="fixed right-4 bottom-20 z-20 flex size-13 cursor-pointer items-center justify-center rounded-full bg-accent text-surface shadow-lg transition-transform hover:scale-105 active:scale-95 sm:right-6 sm:bottom-6"
+        >
+          <ChatCircleDots size={26} weight="fill" />
+        </button>
+      )}
+      {asking && <Assistant screen={(tab === 'account' ? 'home' : tab) as ChatScreen} onClose={() => setAsking(false)} />}
       {/* Phones: the tabs move to a bar under the thumb. */}
       <nav
         aria-label={t('nav.mobile')}

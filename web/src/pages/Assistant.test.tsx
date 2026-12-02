@@ -8,6 +8,7 @@ import { Home } from './Home';
 beforeEach(() => {
   try {
     localStorage.setItem('mealmcp.lang', 'en');
+    sessionStorage.clear();
   } catch {}
 });
 
@@ -41,6 +42,25 @@ describe('Assistant', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('not available');
     expect(screen.getByText('hello')).toBeInTheDocument();
+  });
+
+  it('shows quick prompts and confirms a proposed action card in one tap', async () => {
+    const action = {
+      type: 'shopping.add' as const,
+      label: 'Add milk to list',
+      items: [{ name: 'Milk', quantity: 1, unit: 'l' }],
+    };
+    const { calls } = mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Ready to add.', suggest: [], actions: [action] } },
+      'POST /ai/actions/execute': { status: 200, body: { ok: true, count: 1 } },
+    });
+    renderApp(<Assistant screen="shopping" onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add essentials to shopping list' }));
+    expect(await screen.findByText('Add milk to list')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/ai/actions/execute')?.body).toEqual(action);
   });
 });
 
