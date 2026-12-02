@@ -124,7 +124,7 @@ export const fr: Messages = {
   'ai.unreachable': 'Serveur injoignable',
   'ai.unreachableHelp': 'Le serveur d’IA ne répond pas. Demandez à la personne qui gère cette app de vérifier LLM_BASE_URL.',
   'ai.geminiUnreachableHelp': 'Google Gemini n’a pas accepté la requête. Vérifiez votre clé API et réessayez.',
-  'ai.geminiModelHint': 'Recommandé (gratuit) : gemini-2.5-flash (équilibré) ou gemini-2.5-flash-lite (plus rapide).',
+  'ai.geminiModelHint': 'Recommandé (gratuit) : gemini-flash-lite-latest ou gemini-3.5-flash-lite.',
   'ai.recommended': 'recommandé',
   'ai.textModel': 'Modèle',
   'ai.visionModel': 'Modèle pour les images',

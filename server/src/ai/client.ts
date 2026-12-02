@@ -97,8 +97,16 @@ export interface LlmTarget {
 
 export const GEMINI_OPENAI_URL = new URL('https://generativelanguage.googleapis.com/v1beta/openai');
 
-const GEMINI_EXCLUDED = /(embedding|imagen|veo|lyria|aqa|tts|audio|robotics|computer-use|learnlm|deep-research|nano-banana)/i;
-const GEMINI_PRIORITY = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-2.5-pro'];
+const GEMINI_EXCLUDED =
+  /(embedding|imagen|veo|lyria|aqa|tts|audio|robotics|computer-use|learnlm|deep-research|nano-banana|live|transcribe|-image|decision|antigravity|genie|customtools)/i;
+const GEMINI_PRIORITY = [
+  'gemini-flash-lite-latest',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-latest',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemma-4-31b-it',
+];
 
 /** Google's /models endpoint prefixes ids with `models/`, whereas /chat/completions rejects that prefix with 404. */
 export const normalizeGeminiModel = (id: string) => id.replace(/^models\//, '');
@@ -137,7 +145,10 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
         const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
         throw new AiError(timedOut ? 'The AI server took too long to answer' : 'The AI server cannot be reached', err);
       }
-      if (!res.ok) throw new AiError(`The AI server answered with an error (${res.status})`);
+      if (!res.ok) {
+        const detail = await res.text().catch(() => '');
+        throw new AiError(`The AI server answered with an error (${res.status})`, detail ? detail.slice(0, 300) : undefined);
+      }
       try {
         return await res.json();
       } catch (err) {
