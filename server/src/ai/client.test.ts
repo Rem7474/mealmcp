@@ -178,4 +178,26 @@ describe('chat and JSON', () => {
     await Promise.all([a, b, c]);
     expect(peak).toBe(2);
   });
+
+  it('normalizes Google Gemini model ids by stripping models/ and filtering non-chat models', async () => {
+    const { f, seen } = fake({
+      'GET /v1beta/openai/models': () => ({
+        body: {
+          data: [
+            { id: 'models/embedding-001' },
+            { id: 'models/imagen-3.0-generate-002' },
+            { id: 'models/gemini-2.0-flash' },
+            { id: 'models/gemini-2.5-flash' },
+            { id: 'models/gemini-2.5-flash-preview-tts' },
+          ],
+        },
+      }),
+      'POST /v1beta/openai/chat/completions': () => reply('ok'),
+    });
+    const llm = createLlmClient(config({ baseUrl: new URL('https://generativelanguage.googleapis.com/v1beta/openai') }), f);
+    expect(await llm.listIds()).toEqual(['gemini-2.5-flash', 'gemini-2.0-flash']);
+    await llm.chat({ household: 1, model: 'models/gemini-2.5-flash', messages: [{ role: 'user', content: 'hi' }] });
+    const sent = JSON.parse(String(seen.find((c) => c.url.endsWith('/chat/completions'))?.init.body));
+    expect(sent.model).toBe('gemini-2.5-flash');
+  });
 });

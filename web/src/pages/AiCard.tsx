@@ -53,6 +53,7 @@ export function AiCard({ user }: { user: User }) {
       .map((m) => (
         <option key={m.id} value={m.id}>
           {m.id}
+          {s.provider === 'gemini' && m.id === 'gemini-2.5-flash' ? ` · ${t('ai.recommended')}` : ''}
           {m.vision === 'yes' ? ` · ${t('ai.images')}` : ''}
         </option>
       ));
@@ -72,6 +73,7 @@ export function AiCard({ user }: { user: User }) {
           {s.serverConfigured && (
             <Field label={t('ai.provider')}>
               <Select
+                className="w-full max-w-full truncate"
                 disabled={pending}
                 value={provider}
                 onChange={(e) => {
@@ -101,6 +103,7 @@ export function AiCard({ user }: { user: User }) {
                 <div className="min-w-48 flex-1">
                   <Field label={t('ai.geminiKey')}>
                     <Input
+                      className="w-full"
                       type="password"
                       autoComplete="off"
                       placeholder={s.hasApiKey ? '••••••••••••••••' : 'AIza...'}
@@ -135,8 +138,9 @@ export function AiCard({ user }: { user: User }) {
       {enabled && (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('ai.textModel')}>
+            <Field label={t('ai.textModel')} hint={s.provider === 'gemini' ? t('ai.geminiModelHint') : undefined}>
               <Select
+                className="w-full max-w-full truncate"
                 disabled={!owner || pending || !s.reachable}
                 value={s.textModel ?? ''}
                 onChange={(e) => choose('model', e.target.value)}
@@ -150,6 +154,7 @@ export function AiCard({ user }: { user: User }) {
             </Field>
             <Field label={t('ai.visionModel')} hint={t('ai.visionHint')}>
               <Select
+                className="w-full max-w-full truncate"
                 disabled={!owner || pending || !s.reachable}
                 value={s.visionModel ?? ''}
                 onChange={(e) => choose('visionModel', e.target.value)}

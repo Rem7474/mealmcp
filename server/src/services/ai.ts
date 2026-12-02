@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AiError, type Capability, GEMINI_OPENAI_URL, type LlmClient, type ModelInfo } from '../ai/client.js';
+import { AiError, type Capability, GEMINI_OPENAI_URL, type LlmClient, type ModelInfo, normalizeGeminiModel } from '../ai/client.js';
 import { ValidationError } from '../domain/errors.js';
 import type { SettingsService } from './settings.js';
 
@@ -77,8 +77,9 @@ export function createAiService(llm: LlmClient, settings: SettingsService, house
   const chosen = (provider: AiProvider | null) => {
     const ai = settings.get().ai ?? {};
     const defaults = provider === 'server' ? llm.config : { model: undefined, visionModel: undefined };
-    const textModel = ai.model ?? defaults.model ?? null;
-    return { textModel, visionModel: ai.visionModel ?? defaults.visionModel ?? null };
+    const clean = (id: string | null) => (id && provider === 'gemini' ? normalizeGeminiModel(id) : id);
+    const textModel = clean(ai.model ?? defaults.model ?? null);
+    return { textModel, visionModel: clean(ai.visionModel ?? defaults.visionModel ?? null) };
   };
 
   const svc = {
