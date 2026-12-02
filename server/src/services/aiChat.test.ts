@@ -3,7 +3,7 @@ import { createLlmClient } from '../ai/client.js';
 import type { LlmConfig } from '../config.js';
 import { createDb, type Db } from '../db/index.js';
 import { households } from '../db/schema.js';
-import { aiChat } from '../domain/schemas.js';
+import { aiAction, aiChat } from '../domain/schemas.js';
 import { createAiService } from './ai.js';
 import { createAiChat } from './aiChat.js';
 import { createServices, type Services } from './index.js';
@@ -148,21 +148,24 @@ describe('the assistant chat', () => {
 
   it('executes planning replace/update/remove/cook, recipe.create, stock open/update/freeze/discard and shopping actions', () => {
     const { chat: c } = chat({ reply: 'ok' });
+    const run = (raw: unknown) => c.executeAction(aiAction.parse(raw));
     svc.stock.add({ name: 'Steak', quantity: 2, unit: 'piece', location: 'fridge' });
     svc.stock.add({ name: 'Potatoes', quantity: 500, unit: 'g', location: 'pantry' });
 
-    // Create recipe and plan it in one tap, replacing an existing meal in the same slot.
+    // Create recipe (with string step + toTaste ingredient) and plan it in one tap, replacing an existing meal.
     const oldMeal = svc.planner.add({ date: '2030-06-01', mealType: 'dinner', title: 'Chili' });
-    c.executeAction({
+    run({
       type: 'recipe.create',
       label: 'Create & plan Steak & potatoes',
       name: 'Steak & potatoes',
+      description: '',
       servings: 1,
       ingredients: [
         { name: 'Steak', quantity: 1, unit: 'piece' },
         { name: 'Potatoes', quantity: 250, unit: 'g' },
+        { name: 'Pepper', toTaste: true },
       ],
-      steps: [{ text: 'Cook steak and potatoes.' }],
+      steps: ['Cook steak and potatoes.'],
       plan: { date: '2030-06-01', mealType: 'dinner', replace: true },
     });
     const june1 = svc.planner.list({ from: '2030-06-01', to: '2030-06-01' });
@@ -170,44 +173,64 @@ describe('the assistant chat', () => {
     expect(june1[0].id).not.toBe(oldMeal.id);
     expect(june1[0].recipeName).toBe('Steak & potatoes');
 
+    // Create recipe without plan.
+    const noPlan = run({
+      type: 'recipe.create',
+      label: 'Create Toast',
+      name: 'Toast',
+      ingredients: [{ name: 'Bread' }],
+    });
+    expect(noPlan.count).toBe(1);
+
     // Move meal to next day, then cook it (deducts ingredients from stock).
-    c.executeAction({ type: 'plan.update', label: 'Move to June 2', id: june1[0].id, date: '2030-06-02', mealType: 'dinner' });
+    run({ type: 'plan.update', label: 'Move to June 2', id: june1[0].id, date: '2030-06-02', mealType: 'dinner', servings: 2 });
     expect(svc.planner.list({ from: '2030-06-01', to: '2030-06-01' })).toHaveLength(0);
     const june2 = svc.planner.list({ from: '2030-06-02', to: '2030-06-02' });
     expect(june2).toHaveLength(1);
 
-    c.executeAction({ type: 'plan.cook', label: 'Cook meal', id: june2[0].id });
+    run({ type: 'plan.cook', label: 'Cook meal', id: june2[0].id });
     expect(svc.planner.get(june2[0].id).cooked).toBe(true);
 
-    // plan.add with replace replaces an uncooked meal, and plan.remove deletes one.
+    // plan.add with replace replaces an uncooked meal, validates missing title/recipeId, and plan.remove deletes one.
     svc.planner.add({ date: '2030-06-03', mealType: 'lunch', title: 'Old lunch' });
-    c.executeAction({ type: 'plan.add', label: 'Replace lunch', date: '2030-06-03', mealType: 'lunch', title: 'New lunch', replace: true });
+    run({ type: 'plan.add', label: 'Replace lunch', date: '2030-06-03', mealType: 'lunch', title: 'New lunch', replace: true });
     const june3 = svc.planner.list({ from: '2030-06-03', to: '2030-06-03' });
     expect(june3).toHaveLength(1);
     expect(june3[0].title).toBe('New lunch');
-    c.executeAction({ type: 'plan.remove', label: 'Remove lunch', id: june3[0].id });
+    expect(() => run({ type: 'plan.add', label: 'Empty', date: '2030-06-03', mealType: 'lunch', title: '' })).toThrow(/recipeId or title/);
+    run({ type: 'plan.remove', label: 'Remove lunch', id: june3[0].id });
     expect(svc.planner.list({ from: '2030-06-03', to: '2030-06-03' })).toHaveLength(0);
 
-    // Stock open, update, freeze, thaw, discard.
+    // Stock open (with openedOn), update (all fields), freeze, thaw, discard.
     svc.stock.add({ name: 'Milk', quantity: 1000, unit: 'ml', location: 'fridge' });
-    c.executeAction({ type: 'stock.open', label: 'Open milk', name: 'Milk', remaining: 800, shelfLifeDays: 4 });
+    run({ type: 'stock.open', label: 'Open milk', name: 'Milk', remaining: 800, shelfLifeDays: 4, openedOn: '2026-01-01' });
     expect(svc.stock.list().find((s) => s.name === 'Milk')?.opened).toBe(true);
-    c.executeAction({ type: 'stock.update', label: 'Update milk', name: 'Milk', quantity: 500 });
+    run({
+      type: 'stock.update',
+      label: 'Update milk',
+      name: 'Milk',
+      quantity: 500,
+      location: 'fridge',
+      expiresOn: '2030-06-10',
+      openedOn: '2026-01-01',
+      note: 'half full',
+    });
     expect(svc.stock.list().find((s) => s.name === 'Milk')?.quantity).toBe(500);
 
     svc.stock.add({ name: 'Chicken', quantity: 400, unit: 'g', location: 'fridge' });
-    c.executeAction({ type: 'stock.freeze', label: 'Freeze chicken', name: 'Chicken', action: 'freeze' });
+    run({ type: 'stock.freeze', label: 'Freeze chicken', name: 'Chicken', action: 'freeze' });
     expect(svc.stock.list().find((s) => s.name === 'Chicken')?.frozen).toBe(true);
-    c.executeAction({ type: 'stock.freeze', label: 'Thaw chicken', name: 'Chicken', action: 'thaw' });
+    run({ type: 'stock.freeze', label: 'Thaw chicken', name: 'Chicken', action: 'thaw' });
     expect(svc.stock.list().find((s) => s.name === 'Chicken')?.thawed).toBe(true);
-    c.executeAction({ type: 'stock.discard', label: 'Discard chicken', name: 'Chicken', reason: 'expired' });
+    run({ type: 'stock.discard', label: 'Discard chicken', name: 'Chicken', reason: 'expired' });
     expect(svc.stock.list().find((s) => s.name === 'Chicken')).toBeUndefined();
 
-    // Shopping remove & generate.
+    // Shopping remove (found & not found) & generate.
     svc.shopping.add({ name: 'Butter', quantity: 250, unit: 'g' });
-    c.executeAction({ type: 'shopping.remove', label: 'Remove butter', name: 'Butter' });
+    run({ type: 'shopping.remove', label: 'Remove butter', name: 'Butter' });
     expect(svc.shopping.list()).toHaveLength(0);
-    const gen = c.executeAction({ type: 'shopping.generate', label: 'Generate list', from: '2030-06-01', to: '2030-06-07' });
+    expect(() => run({ type: 'shopping.remove', label: 'Missing', name: 'Nope' })).toThrow(/not found/i);
+    const gen = run({ type: 'shopping.generate', label: 'Generate list', from: '2030-06-01', to: '2030-06-07' });
     expect(gen.ok).toBe(true);
   });
 

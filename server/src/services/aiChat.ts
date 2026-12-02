@@ -166,37 +166,13 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
       };
 
       // Trim optional lists from the end until the JSON fits whole, instead of slicing mid-string.
-      const trimmable: (() => boolean)[] = [
-        () => {
-          if (payload.recipes.length === 0) return false;
-          payload.recipes = payload.recipes.slice(0, Math.floor(payload.recipes.length / 2));
-          return true;
-        },
-        () => {
-          if (payload.stock.items.length === 0) return false;
-          payload.stock.items = payload.stock.items.slice(0, Math.floor(payload.stock.items.length / 2));
-          return true;
-        },
-        () => {
-          if (payload.recentRecipeFrequency.length === 0) return false;
-          payload.recentRecipeFrequency = payload.recentRecipeFrequency.slice(0, Math.floor(payload.recentRecipeFrequency.length / 2));
-          return true;
-        },
-        () => {
-          if (payload.neverMade.length === 0) return false;
-          payload.neverMade = payload.neverMade.slice(0, Math.floor(payload.neverMade.length / 2));
-          return true;
-        },
-        () => {
-          if (payload.favorites.length === 0) return false;
-          payload.favorites = payload.favorites.slice(0, Math.floor(payload.favorites.length / 2));
-          return true;
-        },
-      ];
-      for (const shrink of trimmable) {
-        while (JSON.stringify(payload).length > MAX_CONTEXT_CHARS && shrink()) {
-          /* shrink until within budget */
+      for (const key of ['recipes', 'recentRecipeFrequency', 'neverMade', 'favorites'] as const) {
+        while (JSON.stringify(payload).length > MAX_CONTEXT_CHARS && payload[key].length > 0) {
+          payload[key] = payload[key].slice(0, Math.floor(payload[key].length / 2)) as never;
         }
+      }
+      while (JSON.stringify(payload).length > MAX_CONTEXT_CHARS && payload.stock.items.length > 0) {
+        payload.stock.items = payload.stock.items.slice(0, Math.floor(payload.stock.items.length / 2));
       }
 
       const data = JSON.stringify(payload);

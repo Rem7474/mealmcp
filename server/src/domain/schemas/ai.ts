@@ -26,22 +26,19 @@ export const aiChat = z.object({
 });
 
 const label = z.string().trim().min(1).max(160);
-const optionalUnit = z.preprocess((v) => (v === null || v === '' ? undefined : v), unit.optional());
-const optionalLocation = z.preprocess((v) => (v === null || v === '' ? undefined : v), location.optional());
-const optionalIsoDate = z.preprocess((v) => (v === '' ? null : v), isoDate.nullable().optional());
-const optionalPositive = z.preprocess(
-  (v) => (v === null || v === '' ? undefined : v),
-  z.coerce.number().positive().max(1_000_000).optional(),
-);
-const optionalNonNegative = z.preprocess(
-  (v) => (v === null || v === '' ? undefined : v),
-  z.coerce.number().nonnegative().max(1_000_000).optional(),
-);
-const optionalId = z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.number().int().positive().optional());
-const optionalIntPositive = (max: number) =>
-  z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.number().int().positive().max(max).optional());
-const optionalIntNonNegative = (max: number) =>
-  z.preprocess((v) => (v === null || v === '' ? undefined : v), z.coerce.number().int().nonnegative().max(max).optional());
+const blankToUndef = (v: unknown) => (v === null || v === '' ? undefined : v);
+const blankToNull = (v: unknown) => (v === '' ? null : v);
+const opt = <T extends z.ZodTypeAny>(schema: T) => z.preprocess(blankToUndef, schema.optional());
+const optNull = <T extends z.ZodTypeAny>(schema: T) => z.preprocess(blankToNull, schema.nullable().optional());
+
+const optionalUnit = opt(unit);
+const optionalLocation = opt(location);
+const optionalIsoDate = optNull(isoDate);
+const optionalPositive = opt(z.coerce.number().positive().max(1_000_000));
+const optionalNonNegative = opt(z.coerce.number().nonnegative().max(1_000_000));
+const optionalId = opt(z.coerce.number().int().positive());
+const optionalIntPositive = (max: number) => opt(z.coerce.number().int().positive().max(max));
+const optionalIntNonNegative = (max: number) => opt(z.coerce.number().int().nonnegative().max(max));
 
 const recipeStepInput = z.union([
   z
@@ -54,7 +51,7 @@ const recipeStepInput = z.union([
     text: z.string().trim().min(1).max(1000),
     durationMinutes: optionalIntPositive(1440),
     temperatureC: optionalIntNonNegative(500),
-    appliance: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.string().trim().min(1).max(60).optional()),
+    appliance: opt(z.string().trim().min(1).max(60)),
   }),
 ]);
 
@@ -78,7 +75,7 @@ export const aiAction = z.discriminatedUnion('type', [
     type: z.literal('shopping.remove'),
     label,
     id: optionalId,
-    name: z.preprocess((v) => (v === null || v === '' ? undefined : v), productName.optional()),
+    name: opt(productName),
   }),
   z.object({
     type: z.literal('shopping.generate'),
@@ -99,7 +96,7 @@ export const aiAction = z.discriminatedUnion('type', [
           location: optionalLocation,
           expiresOn: optionalIsoDate,
           opened: z.boolean().optional(),
-          openedOn: z.preprocess((v) => (v === null || v === '' ? undefined : v), isoDate.optional()),
+          openedOn: opt(isoDate),
         }),
       )
       .min(1)
@@ -116,27 +113,27 @@ export const aiAction = z.discriminatedUnion('type', [
     type: z.literal('stock.open'),
     label,
     id: optionalId,
-    name: z.preprocess((v) => (v === null || v === '' ? undefined : v), productName.optional()),
+    name: opt(productName),
     remaining: optionalPositive,
     shelfLifeDays: optionalIntPositive(365),
-    openedOn: z.preprocess((v) => (v === null || v === '' ? undefined : v), isoDate.optional()),
+    openedOn: opt(isoDate),
   }),
   z.object({
     type: z.literal('stock.update'),
     label,
     id: optionalId,
-    name: z.preprocess((v) => (v === null || v === '' ? undefined : v), productName.optional()),
+    name: opt(productName),
     quantity: optionalNonNegative,
     location: optionalLocation,
     expiresOn: optionalIsoDate,
-    openedOn: z.preprocess((v) => (v === null || v === '' ? undefined : v), isoDate.optional()),
-    note: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(200).nullable().optional()),
+    openedOn: opt(isoDate),
+    note: optNull(z.string().trim().max(200)),
   }),
   z.object({
     type: z.literal('stock.freeze'),
     label,
     id: optionalId,
-    name: z.preprocess((v) => (v === null || v === '' ? undefined : v), productName.optional()),
+    name: opt(productName),
     action: z.enum(['freeze', 'thaw']).default('freeze'),
     quantity: optionalPositive,
   }),
@@ -144,7 +141,7 @@ export const aiAction = z.discriminatedUnion('type', [
     type: z.literal('stock.discard'),
     label,
     id: optionalId,
-    name: z.preprocess((v) => (v === null || v === '' ? undefined : v), productName.optional()),
+    name: opt(productName),
     quantity: optionalPositive,
     reason: z.enum(['expired', 'spoiled', 'leftover', 'other']).optional(),
   }),
@@ -153,8 +150,8 @@ export const aiAction = z.discriminatedUnion('type', [
     label,
     date: isoDate,
     mealType: z.enum(MEAL_TYPES),
-    recipeId: z.preprocess((v) => (v === '' ? null : v), id.nullable().optional()),
-    title: z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).max(160).nullable().optional()),
+    recipeId: optNull(id),
+    title: optNull(z.string().trim().min(1).max(160)),
     servings: optionalIntPositive(100),
     replace: z.boolean().optional(),
   }),
@@ -162,8 +159,8 @@ export const aiAction = z.discriminatedUnion('type', [
     type: z.literal('plan.update'),
     label,
     id: z.coerce.number().int().positive(),
-    date: z.preprocess((v) => (v === null || v === '' ? undefined : v), isoDate.optional()),
-    mealType: z.preprocess((v) => (v === null || v === '' ? undefined : v), z.enum(MEAL_TYPES).optional()),
+    date: opt(isoDate),
+    mealType: opt(z.enum(MEAL_TYPES)),
     servings: optionalIntPositive(100),
   }),
   z.object({
@@ -180,7 +177,7 @@ export const aiAction = z.discriminatedUnion('type', [
     type: z.literal('recipe.create'),
     label,
     name: z.string().trim().min(1).max(160),
-    description: z.preprocess((v) => (v === '' ? null : v), z.string().trim().max(2000).nullable().optional()),
+    description: optNull(z.string().trim().max(2000)),
     servings: optionalIntPositive(100),
     prepMinutes: optionalIntNonNegative(1440),
     cookMinutes: optionalIntNonNegative(1440),
