@@ -4,7 +4,7 @@ import { sessionOnly } from '../auth/http.js';
 import { createRateLimiter } from '../auth/rateLimit.js';
 import type { Db } from '../db/index.js';
 import { ForbiddenError, ValidationError } from '../domain/errors.js';
-import { aiChat, aiWeekPlanStart, purchaseText } from '../domain/schemas.js';
+import { aiAction, aiChat, aiWeekPlanStart, purchaseText } from '../domain/schemas.js';
 import type { Hub } from '../realtime.js';
 import { createAiService } from '../services/ai.js';
 import { createAiChat } from '../services/aiChat.js';
@@ -40,16 +40,31 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
     res.json(await ai(req.user!.householdId).choose(req.body));
   });
 
+  r.put('/ai/config', sessionOnly, async (req, res) => {
+    if (req.user!.role !== 'owner') throw new ForbiddenError('Only the household owner can change the AI provider');
+    limit.hit(`models:${req.user!.householdId}`);
+    res.json(await ai(req.user!.householdId).configure(req.body));
+  });
+
   r.post('/ai/test', sessionOnly, async (req, res) => {
     limit.hit(`test:${req.user!.householdId}`);
     res.json(await ai(req.user!.householdId).test(req.log));
   });
 
-  // A conversation about the household's own data. Read only: it answers in text and writes nothing; nothing is kept.
+  // A conversation about the household's own data. Proposes 1-tap actions but never writes directly.
   r.post('/ai/chat', sessionOnly, async (req, res) => {
     const { householdId } = req.user!;
     limit.hit(`ai:${householdId}`);
     res.json(await createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).reply(aiChat.parse(req.body)));
+  });
+
+  // Executes a single Action Card explicitly confirmed by the user in the assistant chat.
+  r.post('/ai/actions/execute', sessionOnly, (req, res) => {
+    const { householdId } = req.user!;
+    limit.hit(`ai:${householdId}`);
+    const out = createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).executeAction(aiAction.parse(req.body));
+    hub?.publish(householdId);
+    res.json(out);
   });
 
   // The same review screen as the typed list, with the model reading the sentences.

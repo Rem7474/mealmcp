@@ -552,8 +552,12 @@ export interface WeekPlan {
 }
 
 export type Capability = 'yes' | 'no' | 'unknown';
+export type AiProvider = 'server' | 'gemini';
 export interface AiStatus {
   enabled: boolean;
+  serverConfigured?: boolean;
+  provider?: AiProvider | null;
+  hasApiKey?: boolean;
   reachable: boolean;
   textModel: string | null;
   visionModel: string | null;
@@ -570,6 +574,34 @@ export interface AiTest {
   json: boolean;
   vision: 'skipped' | 'ok' | 'failed';
 }
+
+export type AiAction =
+  | {
+      type: 'shopping.add';
+      label: string;
+      items: { name: string; quantity?: number | null; unit?: string }[];
+    }
+  | {
+      type: 'stock.add';
+      label: string;
+      items: { name: string; quantity?: number; unit?: string; location?: Location; expiresOn?: string | null }[];
+    }
+  | {
+      type: 'stock.consume';
+      label: string;
+      name: string;
+      quantity: number;
+      unit?: string;
+    }
+  | {
+      type: 'plan.add';
+      label: string;
+      date: string;
+      mealType: MealType;
+      recipeId?: number | null;
+      title?: string | null;
+      servings?: number;
+    };
 
 export interface StarterProduct {
   key: string;

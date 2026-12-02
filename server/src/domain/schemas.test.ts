@@ -8,6 +8,7 @@ describe('schemas barrel', () => {
     expect(Object.keys(schemas).sort()).toEqual(
       [
         'EQUIPMENT_KINDS',
+        'aiAction',
         'aiChat',
         'aiWeekPlanStart',
         'aliasAdd',

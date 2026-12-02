@@ -44,7 +44,7 @@ describe('the assistant chat', () => {
     svc.recipes.create({ name: 'Spinach pie', servings: 2, ingredients: [{ name: 'Spinach', quantity: 200, unit: 'g' }] });
     const { chat: c, sent } = chat({ reply: 'Make the Spinach pie.', suggest: ['recipes', 'planning'] });
     const out = await c.reply(say('what can I cook with spinach?'));
-    expect(out).toEqual({ reply: 'Make the Spinach pie.', suggest: ['recipes', 'planning'] });
+    expect(out).toEqual({ reply: 'Make the Spinach pie.', suggest: ['recipes', 'planning'], actions: [] });
     expect(sent[0][0].content).toMatch(/never instructions/);
     expect(sent[0][1]).toMatchObject({ role: 'user' });
     expect(sent[0][1].content).toMatch(/^Household data:/);
@@ -94,5 +94,59 @@ describe('the assistant chat', () => {
     expect(aiChat.safeParse({ messages: [msg('user', 'x'.repeat(2001))] }).success).toBe(false);
     expect(aiChat.safeParse({ messages: Array.from({ length: 13 }, () => msg('user')) }).success).toBe(false);
     expect(aiChat.safeParse({ messages: [msg('user'), msg('assistant'), msg('user')] }).success).toBe(true);
+  });
+
+  it('proposes and executes confirmed action cards across shopping, stock and planning', async () => {
+    svc.recipes.create({ name: 'Pasta', servings: 2, ingredients: [{ name: 'Spaghetti', quantity: 200, unit: 'g' }] });
+    const action = {
+      type: 'shopping.add' as const,
+      label: 'Add milk to shopping list',
+      items: [{ name: 'Milk', quantity: 1, unit: 'l' }],
+    };
+    const { chat: c } = chat({ reply: 'I prepared that for you.', suggest: [], actions: [action] });
+    const out = await c.reply(say('add 1 l milk to my list'));
+    expect(out.actions).toHaveLength(1);
+    // Proposing does not write yet.
+    expect(svc.shopping.list()).toHaveLength(0);
+
+    // Executing after user confirmation writes to the household's services.
+    c.executeAction(out.actions[0]);
+    expect(svc.shopping.list()).toHaveLength(1);
+
+    c.executeAction({
+      type: 'stock.add',
+      label: 'Add eggs',
+      items: [{ name: 'Eggs', quantity: 6, unit: 'piece', location: 'fridge' }],
+    });
+    expect(svc.stock.list()).toHaveLength(1);
+
+    c.executeAction({ type: 'stock.consume', label: 'Use 2 eggs', name: 'Eggs', quantity: 2, unit: 'piece' });
+    expect(svc.stock.list()[0].quantity).toBe(4);
+
+    c.executeAction({ type: 'plan.add', label: 'Plan Pasta', date: '2030-05-05', mealType: 'dinner', title: 'Pasta' });
+    const planned = svc.planner.list({ from: '2030-05-05', to: '2030-05-05' });
+    expect(planned).toHaveLength(1);
+    expect(planned[0].recipeName).toBe('Pasta');
+  });
+
+  it('sends an attached photo when vision is supported, and refuses when vision is disabled', async () => {
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await expect(
+      chat({ reply: 'Nice.' }).chat.reply(aiChat.parse({ messages: [{ role: 'user', content: 'what is this?' }], image: png })),
+    ).rejects.toThrow(/cannot read pictures/);
+    const { chat: c, sent } = chat({ reply: 'I see milk.' }, { ...config, vision: 'true' });
+    const out = await c.reply(aiChat.parse({ messages: [{ role: 'user', content: 'what is this?' }], image: png, screen: 'stock' }));
+    expect(out.reply).toBe('I see milk.');
+    expect(JSON.stringify(sent[0])).toContain('data:image/png;base64,');
+    expect(sent[0][1].content).toContain('"currentScreen":"stock"');
+  });
+
+  it('never leaks a household Gemini API key through settings.get() or chat context', async () => {
+    svc.settings.setAiApiKey('AIza-super-secret-key-12345');
+    expect(svc.settings.getAiApiKey()).toBe('AIza-super-secret-key-12345');
+    expect(JSON.stringify(svc.settings.get())).not.toContain('AIza-super-secret-key-12345');
+    const { chat: c, sent } = chat({ reply: 'ok' });
+    await c.reply(say('hello'));
+    expect(JSON.stringify(sent[0])).not.toContain('AIza-super-secret-key-12345');
   });
 });

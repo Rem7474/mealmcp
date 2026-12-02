@@ -1,47 +1,182 @@
-import { PaperPlaneRight } from '@phosphor-icons/react';
+import { ArrowCounterClockwise, Camera, Check, Microphone, PaperPlaneRight, Stop, X } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../api';
-import { localizeError, useT } from '../i18n';
-import { Button, Sheet } from '../ui';
+import { api, useAction } from '../api';
+import { localizeError, type MessageKey, useI18n, useT } from '../i18n';
+import type { AiAction } from '../types';
+import { Badge, Button, Sheet } from '../ui';
+import { useAiStatus } from './AiCard';
 
 type Screen = 'planning' | 'recipes' | 'stock' | 'shopping';
+export type ChatScreen = 'home' | Screen | 'budget';
+
 interface Turn {
   role: 'user' | 'assistant';
   content: string;
+  hasImage?: boolean;
   suggest?: Screen[];
+  actions?: AiAction[];
+  applied?: number[];
 }
+
+interface SpeechRecognitionEventLike {
+  results: { [index: number]: { [index: number]: { transcript: string } }; length: number };
+}
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((e: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 const TABS = { planning: 'tab.planning', recipes: 'tab.recipes', stock: 'tab.stock', shopping: 'tab.shopping' } as const;
 const KEEP = 12;
+const STORAGE_KEY = 'mealmcp.assistant.turns';
+
+const QUICK_PROMPTS: Record<ChatScreen, MessageKey[]> = {
+  home: ['assistant.quick.cookTonight', 'assistant.quick.expiring', 'assistant.quick.planEmpty'],
+  stock: ['assistant.quick.expiring', 'assistant.quick.cookTonight', 'assistant.quick.consume'],
+  planning: ['assistant.quick.planEmpty', 'assistant.quick.cookTonight', 'assistant.quick.expiring'],
+  shopping: ['assistant.quick.addShopping', 'assistant.quick.expiring', 'assistant.quick.cookTonight'],
+  recipes: ['assistant.quick.cookTonight', 'assistant.quick.quickMeal', 'assistant.quick.expiring'],
+  budget: ['assistant.quick.budget', 'assistant.quick.expiring', 'assistant.quick.cookTonight'],
+};
+
+function getSpeechCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function loadTurns(): Turn[] {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(-KEEP) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveTurns(turns: Turn[]) {
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(turns.slice(-KEEP)));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+/** Resizes a chosen image to keep mobile uploads fast and well within the server's 1 MB JSON limit. */
+async function compressImage(file: File): Promise<string> {
+  const dataUrl = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => (typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Invalid image')));
+    reader.onerror = () => reject(new Error('Could not read image'));
+    reader.readAsDataURL(file);
+  });
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return dataUrl;
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image decode failed'));
+      el.src = dataUrl;
+    });
+    const maxDim = 1024;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return dataUrl;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const out = canvas.toDataURL('image/jpeg', 0.78);
+    return out.startsWith('data:image/') ? out : dataUrl;
+  } catch {
+    return dataUrl;
+  }
+}
+
+function actionDetails(action: AiAction): string {
+  switch (action.type) {
+    case 'shopping.add':
+    case 'stock.add':
+      return action.items
+        .map((i) => [i.quantity != null ? `${i.quantity}${i.unit ? ` ${i.unit}` : ''}` : null, i.name].filter(Boolean).join(' '))
+        .join(', ');
+    case 'stock.consume':
+      return `${action.quantity}${action.unit ? ` ${action.unit}` : ''} ${action.name}`;
+    case 'plan.add':
+      return `${action.date} · ${action.mealType}${action.title ? ` · ${action.title}` : ''}`;
+  }
+}
 
 /**
- * A small conversation about the household's own data. It only talks: it cannot change anything, and says which screen
- * to use instead. Nothing is saved: the conversation lives in this panel and is sent along with each question.
+ * Mobile-first AI assistant: answers from the household's data, accepts voice dictation and photos,
+ * and proposes 1-tap Action Cards that execute only when the user confirms them.
  */
-export function Assistant({ onClose }: { onClose: () => void }) {
+export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; screen?: ChatScreen }) {
   const t = useT();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const { lang } = useI18n();
+  const { data: ai } = useAiStatus();
+  const { run } = useAction();
+  const [turns, setTurns] = useState<Turn[]>(loadTurns);
   const [text, setText] = useState('');
+  const [image, setImage] = useState<string | null>(null);
   const [waiting, setWaiting] = useState(false);
+  const [applying, setApplying] = useState<string | null>(null);
+  const [listening, setListening] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const speechRef = useRef<SpeechRecognitionLike | null>(null);
+
+  const canVoice = getSpeechCtor() !== null;
+  const canVision = ai ? ai.vision !== 'no' : false;
+
+  useEffect(() => {
+    saveTurns(turns);
+  }, [turns]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: 'end' });
   }, [turns.length, waiting]);
 
-  const send = async () => {
-    const question = text.trim();
+  useEffect(() => () => speechRef.current?.stop(), []);
+
+  const send = async (overrideText?: string) => {
+    const question = (overrideText ?? text).trim() || (image ? t('assistant.photoDefaultPrompt') : '');
     if (!question || waiting) return;
-    const next: Turn[] = [...turns, { role: 'user', content: question }];
+    const attached = image;
+    const next: Turn[] = [...turns, { role: 'user', content: question, ...(attached ? { hasImage: true } : {}) }];
     setTurns(next);
-    setText('');
+    if (!overrideText) setText('');
+    setImage(null);
     setFailed(null);
     setWaiting(true);
     try {
       const messages = next.slice(-KEEP).map(({ role, content }) => ({ role, content }));
-      const answer = await api.post<{ reply: string; suggest: Screen[] }>('/ai/chat', { messages });
-      setTurns([...next, { role: 'assistant', content: answer.reply, suggest: answer.suggest }]);
+      const payload: { messages: { role: string; content: string }[]; screen?: ChatScreen; image?: string } = {
+        messages,
+        ...(screen !== 'home' ? { screen } : {}),
+        ...(attached ? { image: attached } : {}),
+      };
+      const answer = await api.post<{ reply: string; suggest?: Screen[]; actions?: AiAction[] }>('/ai/chat', payload);
+      setTurns([
+        ...next,
+        {
+          role: 'assistant',
+          content: answer.reply,
+          suggest: answer.suggest ?? [],
+          actions: answer.actions ?? [],
+          applied: [],
+        },
+      ]);
     } catch (err) {
       setFailed(localizeError(t, err instanceof Error ? err.message : t('assistant.failed')));
     } finally {
@@ -49,25 +184,141 @@ export function Assistant({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const applyAction = async (turnIdx: number, actionIdx: number, action: AiAction) => {
+    const key = `${turnIdx}:${actionIdx}`;
+    setApplying(key);
+    setFailed(null);
+    try {
+      await run(() => api.post('/ai/actions/execute', action));
+      setTurns((prev) =>
+        prev.map((turn, idx) => (idx === turnIdx ? { ...turn, applied: [...new Set([...(turn.applied ?? []), actionIdx])] } : turn)),
+      );
+    } catch (err) {
+      setFailed(localizeError(t, err instanceof Error ? err.message : t('assistant.actionFailed')));
+    } finally {
+      setApplying(null);
+    }
+  };
+
+  const toggleVoice = () => {
+    if (listening) {
+      speechRef.current?.stop();
+      setListening(false);
+      return;
+    }
+    const Ctor = getSpeechCtor();
+    if (!Ctor) return;
+    const rec = new Ctor();
+    rec.lang = lang === 'fr' ? 'fr-FR' : 'en-US';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (e) => {
+      const spoken = e.results[0]?.[0]?.transcript?.trim();
+      if (spoken) setText((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    speechRef.current = rec;
+    setListening(true);
+    rec.start();
+  };
+
+  const pickPhoto = async (file: File | undefined) => {
+    if (!file) return;
+    setFailed(null);
+    try {
+      setImage(await compressImage(file));
+    } catch {
+      setFailed(t('assistant.photoFailed'));
+    }
+  };
+
+  const clearChat = () => {
+    setTurns([]);
+    setFailed(null);
+    saveTurns([]);
+  };
+
+  const prompts = QUICK_PROMPTS[screen] ?? QUICK_PROMPTS.home;
+
   return (
     <Sheet title={t('assistant.title')} onClose={onClose}>
       <div className="space-y-3 py-2 text-sm" aria-live="polite">
-        <p className="text-muted">{t('assistant.intro')}</p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="text-muted">{t('assistant.intro')}</p>
+          {turns.length > 0 && (
+            <Button compact onClick={clearChat} title={t('assistant.clear')}>
+              <ArrowCounterClockwise size={14} />
+              {t('assistant.clear')}
+            </Button>
+          )}
+        </div>
+
+        {turns.length === 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {prompts.map((key) => (
+              <button
+                key={key}
+                type="button"
+                disabled={waiting}
+                onClick={() => void send(t(key))}
+                className="cursor-pointer rounded-full border border-line bg-surface-high px-3 py-1.5 text-left text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent/10"
+              >
+                {t(key)}
+              </button>
+            ))}
+          </div>
+        )}
+
         {turns.map((turn, i) => (
           <div key={i} className={turn.role === 'user' ? 'ml-8 rounded-2xl bg-accent/15 p-3.5' : 'mr-8 rounded-2xl bg-surface-high p-3.5'}>
+            {turn.hasImage && (
+              <p className="mb-1 text-xs font-medium text-muted">
+                <Camera size={12} className="mr-1 inline" />
+                {t('assistant.photoAttached')}
+              </p>
+            )}
             <p className="whitespace-pre-wrap">{turn.content}</p>
+
+            {turn.actions && turn.actions.length > 0 && (
+              <div className="mt-3 space-y-2">
+                {turn.actions.map((action, j) => {
+                  const done = turn.applied?.includes(j) ?? false;
+                  const busy = applying === `${i}:${j}`;
+                  return (
+                    <div key={j} className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-2.5">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-ink">{action.label}</p>
+                        <p className="truncate text-xs text-muted">{actionDetails(action)}</p>
+                      </div>
+                      {done ? (
+                        <Badge tone="accent">
+                          <Check size={12} className="mr-1 inline" />
+                          {t('assistant.applied')}
+                        </Badge>
+                      ) : (
+                        <Button compact variant="primary" disabled={busy || waiting} onClick={() => void applyAction(i, j, action)}>
+                          {t('assistant.apply')}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
             {turn.suggest && turn.suggest.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
-                {turn.suggest.map((screen) => (
+                {turn.suggest.map((target) => (
                   <Button
-                    key={screen}
+                    key={target}
                     compact
                     onClick={() => {
-                      location.hash = screen;
+                      location.hash = target;
                       onClose();
                     }}
                   >
-                    {t('assistant.open', { screen: t(TABS[screen]) })}
+                    {t('assistant.open', { screen: t(TABS[target]) })}
                   </Button>
                 ))}
               </div>
@@ -82,31 +333,85 @@ export function Assistant({ onClose }: { onClose: () => void }) {
         )}
         <div ref={endRef} />
       </div>
+
       <form
-        className="sticky bottom-0 -mx-5 mt-3 flex items-end gap-2 border-t-2 border-line bg-surface px-5 py-3"
+        className="sticky bottom-0 -mx-5 mt-3 space-y-2 border-t-2 border-line bg-surface px-5 py-3"
         onSubmit={(e) => {
           e.preventDefault();
           void send();
         }}
       >
-        <textarea
-          aria-label={t('assistant.ask')}
-          className="min-h-11 flex-1 rounded-xl border-2 border-transparent bg-surface-high p-2.5 text-base text-ink placeholder:text-muted focus:border-accent focus:bg-surface"
-          maxLength={2000}
-          rows={2}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-        />
-        <Button variant="primary" type="submit" disabled={waiting || !text.trim()}>
-          <PaperPlaneRight size={16} />
-          {t('assistant.send')}
-        </Button>
+        {image && (
+          <div className="flex items-center gap-2">
+            <img src={image} alt={t('assistant.photoAttached')} className="size-12 rounded-lg object-cover ring-1 ring-line" />
+            <span className="flex-1 text-xs text-muted">{t('assistant.photoReady')}</span>
+            <button
+              type="button"
+              aria-label={t('assistant.photoRemove')}
+              onClick={() => setImage(null)}
+              className="grid size-8 cursor-pointer place-items-center rounded-full bg-surface-high text-muted hover:text-ink"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+        <div className="flex items-end gap-2">
+          {canVision && (
+            <>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                capture="environment"
+                className="hidden"
+                aria-label={t('assistant.photo')}
+                onChange={(e) => {
+                  void pickPhoto(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <Button
+                type="button"
+                aria-label={t('assistant.photo')}
+                title={t('assistant.photo')}
+                disabled={waiting}
+                onClick={() => fileRef.current?.click()}
+              >
+                <Camera size={18} />
+              </Button>
+            </>
+          )}
+          {canVoice && (
+            <Button
+              type="button"
+              variant={listening ? 'primary' : undefined}
+              aria-label={listening ? t('assistant.voiceStop') : t('assistant.voiceStart')}
+              title={listening ? t('assistant.voiceStop') : t('assistant.voiceStart')}
+              disabled={waiting}
+              onClick={toggleVoice}
+            >
+              {listening ? <Stop size={18} /> : <Microphone size={18} />}
+            </Button>
+          )}
+          <textarea
+            aria-label={t('assistant.ask')}
+            className="min-h-11 flex-1 rounded-xl border-2 border-transparent bg-surface-high p-2.5 text-base text-ink placeholder:text-muted focus:border-accent focus:bg-surface"
+            maxLength={2000}
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <Button variant="primary" type="submit" disabled={waiting || (!text.trim() && !image)}>
+            <PaperPlaneRight size={16} />
+            {t('assistant.send')}
+          </Button>
+        </div>
       </form>
     </Sheet>
   );
