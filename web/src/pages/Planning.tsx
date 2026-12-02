@@ -30,10 +30,14 @@ export function Planning() {
   const [start, setStart] = useState(() => weekStart(today()));
   const end = addDays(start, 6);
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
-  const { data: meals = [] } = useQuery({
+  const { data: allMeals = [] } = useQuery({
     queryKey: ['plan', start],
     queryFn: () => api.get<PlannedMeal[]>(`/plan?from=${start}&to=${end}`),
   });
+  // Meals removed a moment ago stay out of sight while the deletion can still be undone.
+  const [removed, setRemoved] = useState<number[]>([]);
+  const pendingKey = usePendingKey();
+  const meals = allMeals.filter((m) => !removed.includes(m.id) && pendingKey !== `meal:${m.id}`);
   const currency = useCurrency();
   const { data: recipes } = useQuery({ queryKey: ['recipes', '', ''], queryFn: () => api.get<RecipeSummary[]>('/recipes?search=&tag=') });
   const { data: slots = [] } = useQuery({
@@ -53,6 +57,18 @@ export function Planning() {
   const [planningWeek, setPlanningWeek] = useState(false);
 
   const toggleComposer = () => setComposer(composer ? null : { date: days.includes(today()) ? today() : start, mealType: 'dinner' });
+
+  const removeMeal = (id: number) => {
+    setRemoved((r) => (r.includes(id) ? r : [...r, id]));
+    deferDelete({
+      key: `meal:${id}`,
+      commit: () =>
+        void run(() => api.del(`/plan/${id}`))
+          .catch(() => {})
+          .finally(() => setRemoved((r) => r.filter((x) => x !== id))),
+      undo: () => setRemoved((r) => r.filter((x) => x !== id)),
+    });
+  };
 
   const generate = async () => {
     await run(() => api.post('/shopping/generate', { from: start, to: end }));
@@ -154,6 +170,7 @@ export function Planning() {
             slots={slots}
             insights={insights}
             onAdd={(date, mealType) => setComposer({ date, mealType })}
+            onRemove={removeMeal}
           />
           <div className="grid gap-3 sm:grid-cols-2 lg:hidden">
             {days.map((day) => {
@@ -183,7 +200,7 @@ export function Planning() {
                         {dayMeals.map((meal) => (
                           <li key={meal.id}>
                             <div className="mb-0.5 text-xs tracking-wider text-muted uppercase">{t(`meal.${meal.mealType}`)}</div>
-                            <MealCard meal={meal} insight={insights.get(meal.id)} large={isToday} />
+                            <MealCard meal={meal} insight={insights.get(meal.id)} large={isToday} onRemove={removeMeal} />
                           </li>
                         ))}
                         {daySlots.map((slot) => (
@@ -285,12 +302,14 @@ function WeekMatrix({
   slots,
   insights,
   onAdd,
+  onRemove,
 }: {
   days: string[];
   meals: PlannedMeal[];
   slots: PlanSlot[];
   insights: Map<number, MealInsight>;
   onAdd: (date: string, mealType: MealType) => void;
+  onRemove: (id: number) => void;
 }) {
   const t = useT();
   const [showAllMeals, setShowAllMeals] = useState(false);
@@ -332,7 +351,7 @@ function WeekMatrix({
               <div key={day} className={`flex min-h-24 flex-col gap-1.5 rounded-lg p-1 ${day === today() ? 'bg-accent/10' : ''}`}>
                 {here.map((meal) => (
                   <div key={meal.id} className={`flex-1 rounded-xl bg-surface px-3 py-2.5 ${meal.cooked ? 'opacity-70' : ''}`}>
-                    <MealCard meal={meal} insight={insights.get(meal.id)} />
+                    <MealCard meal={meal} insight={insights.get(meal.id)} onRemove={onRemove} />
                   </div>
                 ))}
                 {here.length === 0 && (
@@ -372,13 +391,21 @@ function WeekMatrix({
 }
 
 /** One planned meal: name (a link to the recipe), servings, estimated cost, stock status and the two actions. */
-function MealCard({ meal, insight, large = false }: { meal: PlannedMeal; insight?: MealInsight; large?: boolean }) {
+function MealCard({
+  meal,
+  insight,
+  large = false,
+  onRemove,
+}: {
+  meal: PlannedMeal;
+  insight?: MealInsight;
+  large?: boolean;
+  onRemove: (id: number) => void;
+}) {
   const t = useT();
   const currency = useCurrency();
   const { run, pending } = useAction();
-  const [gone, setGone] = useState(false);
   const [editing, setEditing] = useState(false);
-  const hiddenWhilePending = usePendingKey() === `meal:${meal.id}`;
   const missing = insight ? insight.missing.length : 0;
   const missingEquipment = insight?.missingEquipment ?? [];
 
@@ -407,21 +434,12 @@ function MealCard({ meal, insight, large = false }: { meal: PlannedMeal; insight
             aria: t('plan.remove'),
             danger: true,
             divider: true,
-            run: () => {
-              setGone(true);
-              deferDelete({
-                key: `meal:${meal.id}`,
-                commit: () => void run(() => api.del(`/plan/${meal.id}`)),
-                undo: () => setGone(false),
-              });
-            },
+            run: () => onRemove(meal.id),
           },
         ]}
       />
     </div>
   );
-
-  if (gone || hiddenWhilePending) return null;
 
   // A free-text meal ("Leftovers", "Restaurant") has no recipe, cost or stock status, but its title wraps like any other.
   return (

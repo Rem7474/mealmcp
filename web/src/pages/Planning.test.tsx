@@ -1,9 +1,10 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { addDays, today, weekStart } from '../format';
 import { mockApi, renderApp } from '../test/utils';
 import { Accordion } from '../ui';
+import { UndoHost } from '../undo';
 import { Planning } from './Planning';
 
 beforeEach(() => {
@@ -54,6 +55,44 @@ describe('Planning', () => {
     expect(fab?.className).toContain('sm:hidden');
     await userEvent.click(fab as HTMLElement);
     expect(screen.getByLabelText('Date')).toBeInTheDocument();
+  });
+
+  it('restores the empty slot immediately when a meal is removed and brings it back on undo', async () => {
+    scriptWeek([
+      {
+        id: 1,
+        date: today(),
+        mealType: 'lunch',
+        recipeId: 10,
+        recipeName: 'Pasta Carbonara',
+        title: null,
+        servings: 2,
+        cooked: false,
+      },
+    ]);
+    renderApp(
+      <>
+        <Planning />
+        <UndoHost />
+      </>,
+    );
+    await screen.findAllByText('Pasta Carbonara');
+    // 7 days × 2 default rows (lunch, dinner) minus the 1 planned meal = 13 empty slot buttons.
+    expect(screen.getAllByRole('button', { name: /(Lunch|Dinner): to plan/ })).toHaveLength(13);
+
+    const [removeBtn] = screen.getAllByRole('button', { name: 'Remove', hidden: true });
+    fireEvent.click(removeBtn);
+
+    // Meal disappears from both desktop and mobile views, and the desktop slot immediately shows its "+" button.
+    expect(screen.queryByText('Pasta Carbonara')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /(Lunch|Dinner): to plan/ })).toHaveLength(14);
+    const todaySection = document.getElementById(`day-${today()}`) as HTMLElement;
+    expect(within(todaySection).getByText('Nothing planned')).toBeInTheDocument();
+
+    // Clicking Undo restores the meal and removes the extra empty slot button.
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(screen.getAllByText('Pasta Carbonara').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /(Lunch|Dinner): to plan/ })).toHaveLength(13);
   });
 });
 
