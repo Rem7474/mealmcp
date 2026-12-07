@@ -146,8 +146,38 @@ describe('chat and JSON', () => {
     await expect(llm.json({ household: 1, model: 'm', messages: [] }, z.object({ n: z.number() }))).rejects.toThrow('usable answer');
   });
 
+  it('tries again after a passing failure, waiting as long as the server asks', async () => {
+    const waits: number[] = [];
+    const answers = [new Response('{}', { status: 503 }), new Response('{}', { status: 429, headers: { 'retry-after': '2' } })];
+    const f = (async () => answers.shift() ?? new Response(JSON.stringify(reply('ok').body))) as typeof fetch;
+    const llm = createLlmClient(config(), f, async (ms) => void waits.push(ms));
+    expect(await llm.chat({ household: 1, model: 'm', messages: [] })).toBe('ok');
+    expect(waits).toEqual([1000, 2000]);
+  });
+
+  it('gives up after three tries, and does not retry a refusal, a timeout or a long wait', async () => {
+    const tries = async (respond: () => Response) => {
+      let count = 0;
+      const f = (async () => {
+        count++;
+        return respond();
+      }) as typeof fetch;
+      const llm = createLlmClient(config(), f, async () => {});
+      await expect(llm.chat({ household: 1, model: 'm', messages: [] })).rejects.toThrow(AiError);
+      return count;
+    };
+    expect(await tries(() => new Response('{}', { status: 502 }))).toBe(3);
+    expect(await tries(() => new Response('{}', { status: 401 }))).toBe(1);
+    expect(await tries(() => new Response('{}', { status: 429, headers: { 'retry-after': '3600' } }))).toBe(1);
+    expect(
+      await tries(() => {
+        throw Object.assign(new Error('x'), { name: 'TimeoutError' });
+      }),
+    ).toBe(1);
+  });
+
   it('refuses an empty answer', async () => {
-    const llm = createLlmClient(config(), fake({ 'POST /v1/chat/completions': () => reply('  ') }).f);
+    const llm = createLlmClient(config(), fake({ 'POST /v1/chat/completions': () => reply('  ') }).f, async () => {});
     await expect(llm.chat({ household: 1, model: 'm', messages: [] })).rejects.toThrow('empty answer');
   });
 

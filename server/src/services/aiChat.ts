@@ -11,14 +11,20 @@ export const SCREENS = ['planning', 'recipes', 'stock', 'shopping'] as const;
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 
+const isScreen = (v: unknown): v is (typeof SCREENS)[number] => (SCREENS as readonly unknown[]).includes(v);
+
 const answer = z.object({
-  reply: z.string().trim().min(1).max(2000),
+  // A long reply or an unknown screen is not worth losing the whole answer over: cut or drop it.
+  reply: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((v) => v.slice(0, 2000)),
   suggest: z
-    .array(z.enum(SCREENS))
-    .max(3)
+    .array(z.unknown())
     .nullable()
     .optional()
-    .transform((v) => v ?? []),
+    .transform((v) => (v ?? []).filter(isScreen).slice(0, 3)),
   actions: z
     .array(z.unknown())
     .max(12)
@@ -35,6 +41,35 @@ const answer = z.object({
 });
 
 export const MAX_CONTEXT_CHARS = 20_000;
+
+/**
+ * A planned meal must point to a recipe. Links each `plan.add` to a saved one, folds it into the `recipe.create` that
+ * makes its dish (so the order of the taps does not matter), and reports the dishes that have no recipe at all.
+ */
+function linkPlannedMeals(actions: AiAction[], recipes: { id: number; name: string }[]) {
+  const out = actions.map((a) => ({ ...a }));
+  const merged = new Set<AiAction>();
+  const unknown: string[] = [];
+  for (const action of out) {
+    if (action.type !== 'plan.add') continue;
+    const title = action.title ? fold(action.title) : null;
+    const saved = recipes.find((r) => r.id === action.recipeId) ?? recipes.find((r) => fold(r.name) === title);
+    if (saved) {
+      action.recipeId = saved.id;
+      continue;
+    }
+    action.recipeId = null;
+    const created = out.find((a) => a.type === 'recipe.create' && fold(a.name) === title);
+    if (created?.type !== 'recipe.create') {
+      unknown.push(action.title ?? action.label);
+      merged.add(action);
+    } else if (!created.plan) {
+      created.plan = { date: action.date, mealType: action.mealType, servings: action.servings, replace: action.replace };
+      merged.add(action);
+    }
+  }
+  return { actions: out.filter((a) => !merged.has(a)), unknown };
+}
 
 const SYSTEM = `You are the assistant of a household kitchen app (stock, recipes, meal plan, shopping list, budget). Answer questions and propose concrete changes using the household data that follows.
 Reply with a single JSON object, nothing else:
@@ -59,6 +94,7 @@ Meal planning rules (CRITICAL):
   - For tonight / same-day meals (or when the person wants no shopping): ONLY propose existing recipes with "canCook": true, OR propose "recipe.create" (with its "plan" field) using EXCLUSIVELY ingredients present in "stock.items" (plus basic staples like salt, pepper, oil). NEVER propose a recipe with "canCook": false for tonight without explicitly stating its "missing" ingredients and asking first.
   - Proactive anti-waste: check "stock.expiringSoon", "stock.opened", "wasteRisks", "openSlots" and "upcomingMeals" together. If another product expires soon and there is NO other planned/expected meal slot before its expiry date (or no upcoming meal uses it in time), proactively combine it into the immediate meal (e.g. as a side, sauce, topping or in a "recipe.create")—or suggest freezing it ("stock.freeze") if it really does not pair with the dish.
   - Avoid repeating recipes whose "lastMadeOn" is within the last 7 days (or already in "recentMeals" / "upcomingMeals").
+- Every planned dish MUST have a recipe: "plan.add" only with the "recipeId" of a recipe listed in "recipes". For any other dish, use "recipe.create" with its "plan" field, never "plan.add" with a title alone.
 - Actively create new recipes when needed:
   - Never plan a bare stock item name (like "Steak haché 5 % MG") as a meal title.
   - Do NOT force an existing recipe if it was made recently (within 7 days), has "canCook": false for tonight, or doesn't naturally fit the ingredients to use up. Instead, enthusiastically propose "recipe.create" (with concrete quantities from "stock.items", short clear steps, and its "plan" field to schedule it in one tap!) to invent a fresh, varied meal tailored to what is actually in stock.
@@ -72,7 +108,7 @@ Stock & shopping rules:
 - Check "shoppingList" before adding duplicates, and offer "shopping.generate" after reorganizing the meal plan if needed.
 
 Valid "actions" shapes:
-  1) {"type":"plan.add","label":"Plan Pasta Tuesday dinner","date":"2026-05-05","mealType":"dinner","recipeId":12,"title":"Pasta","servings":2,"replace":true}
+  1) {"type":"plan.add","label":"Plan Pasta Tuesday dinner","date":"2026-05-05","mealType":"dinner","recipeId":12,"servings":2,"replace":true}
   2) {"type":"plan.update","label":"Move Chili to Thursday dinner","id":42,"date":"2026-05-07","mealType":"dinner"}
   3) {"type":"plan.remove","label":"Remove yesterday's dinner","id":40}
   4) {"type":"plan.cook","label":"Mark Chili as cooked","id":42}
@@ -199,15 +235,24 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
         { role: 'user', content: `Household data:\n${data}` },
         ...messages.map((m, idx) => (image && idx === messages.length - 1 ? { ...m, images: [image] } : m)),
       ];
+      const saved = services.recipes.list();
+      // The first answer that plans a dish without a recipe goes back to the model; a second one loses that action.
+      let sentBack = false;
+      const checked = answer.transform((out, ctx) => {
+        const { actions, unknown } = linkPlannedMeals(out.actions, saved);
+        if (unknown.length > 0 && !sentBack) {
+          sentBack = true;
+          ctx.addIssue({
+            code: 'custom',
+            path: ['actions'],
+            message: `no recipe exists for ${unknown.join(', ')}: use "recipe.create" with its "plan" field`,
+          });
+          return z.NEVER;
+        }
+        return { ...out, actions };
+      });
       try {
-        return await ai.client().json(
-          {
-            household,
-            model,
-            messages: chatMessages,
-          },
-          answer,
-        );
+        return await ai.client().json({ household, model, messages: chatMessages }, checked);
       } catch (err) {
         if (err instanceof AiError) {
           log?.warn('AI chat failed', { reason: err.message, cause: err.cause });
@@ -321,13 +366,14 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
             const match = services.recipes.list().find((r) => fold(r.name) === fold(action.title!));
             if (match) recipeId = match.id;
           }
-          if (!recipeId && !action.title) throw new ValidationError('Provide either recipeId or title');
+          if (!recipeId) throw new ValidationError('No recipe matches this meal: create the recipe first');
+          // An unknown id must fail before the slot is emptied.
+          services.recipes.get(recipeId);
           if (action.replace) clearUncookedSlot(action.date, action.mealType);
           services.planner.add({
             date: action.date,
             mealType: action.mealType,
             recipeId,
-            title: recipeId ? null : (action.title ?? null),
             servings: action.servings,
           });
           return { ok: true as const, count: 1 };

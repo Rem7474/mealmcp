@@ -75,7 +75,9 @@ describe('the assistant chat', () => {
   it('refuses a model that does not answer usably, and an AI server that is off', async () => {
     await expect(chat('not json at all').chat.reply(say('hi'))).rejects.toThrow(/usable answer/);
     await expect(chat({ reply: '' }).chat.reply(say('hi'))).rejects.toThrow(/usable answer/);
-    await expect(chat({ reply: 'x', suggest: ['delete-everything'] }).chat.reply(say('hi'))).rejects.toThrow(/usable answer/);
+    expect(await chat({ reply: 'x', suggest: ['delete-everything', 'stock'] }).chat.reply(say('hi'))).toMatchObject({
+      suggest: ['stock'],
+    });
     await expect(chat({ reply: 'x' }, { ...config, baseUrl: null }).chat.reply(say('hi'))).rejects.toThrow(/not available/);
   });
 
@@ -127,6 +129,31 @@ describe('the assistant chat', () => {
     const planned = svc.planner.list({ from: '2030-05-05', to: '2030-05-05' });
     expect(planned).toHaveLength(1);
     expect(planned[0].recipeName).toBe('Pasta');
+  });
+
+  it('sends back a meal planned without a recipe, then drops it if the model insists', async () => {
+    const bare = { type: 'plan.add', label: 'Plan carbonara', date: '2030-05-05', mealType: 'dinner', title: 'Carbonara' };
+    const { chat: c, sent } = chat({ reply: 'ok', actions: [bare] });
+    expect((await c.reply(say('carbonara tonight'))).actions).toEqual([]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1].at(-1)?.content).toContain('no recipe exists for Carbonara');
+  });
+
+  it('folds a meal into the recipe created for it, and links a saved recipe by name', async () => {
+    const soup = svc.recipes.create({ name: 'Soup', servings: 2, ingredients: [{ name: 'Leeks', quantity: 100, unit: 'g' }] });
+    const { chat: c, sent } = chat({
+      reply: 'ok',
+      actions: [
+        { type: 'plan.add', label: 'Plan carbonara', date: '2030-05-05', mealType: 'dinner', title: 'Carbonara' },
+        { type: 'recipe.create', label: 'Create carbonara', name: 'Carbonara', ingredients: [{ name: 'Eggs', quantity: 1 }] },
+        { type: 'plan.add', label: 'Plan soup', date: '2030-05-06', mealType: 'dinner', recipeId: 9999, title: 'soup' },
+      ],
+    });
+    const { actions } = await c.reply(say('plan both'));
+    expect(sent).toHaveLength(1);
+    expect(actions).toHaveLength(2);
+    expect(actions[0]).toMatchObject({ type: 'recipe.create', plan: { date: '2030-05-05', mealType: 'dinner' } });
+    expect(actions[1]).toMatchObject({ type: 'plan.add', recipeId: soup.id });
   });
 
   it('includes full stock, expiring items, recipe availability, shopping list and weekday in planning screen context', async () => {
@@ -207,13 +234,17 @@ describe('the assistant chat', () => {
     run({ type: 'plan.cook', label: 'Cook meal', id: june2[0].id });
     expect(svc.planner.get(june2[0].id).cooked).toBe(true);
 
-    // plan.add with replace replaces an uncooked meal, validates missing title/recipeId, and plan.remove deletes one.
+    // plan.add with replace replaces an uncooked meal, refuses a meal without a recipe, and plan.remove deletes one.
     svc.planner.add({ date: '2030-06-03', mealType: 'lunch', title: 'Old lunch' });
-    run({ type: 'plan.add', label: 'Replace lunch', date: '2030-06-03', mealType: 'lunch', title: 'New lunch', replace: true });
+    run({ type: 'plan.add', label: 'Replace lunch', date: '2030-06-03', mealType: 'lunch', title: 'Toast', replace: true });
     const june3 = svc.planner.list({ from: '2030-06-03', to: '2030-06-03' });
     expect(june3).toHaveLength(1);
-    expect(june3[0].title).toBe('New lunch');
-    expect(() => run({ type: 'plan.add', label: 'Empty', date: '2030-06-03', mealType: 'lunch', title: '' })).toThrow(/recipeId or title/);
+    expect(june3[0].recipeName).toBe('Toast');
+    // No recipe, or an unknown id: refused, and the slot keeps its meal even with "replace".
+    const slot = { type: 'plan.add', label: 'Bad', date: '2030-06-03', mealType: 'lunch', replace: true };
+    expect(() => run({ ...slot, title: 'Carbonara' })).toThrow(/No recipe/);
+    expect(() => run({ ...slot, recipeId: 9999 })).toThrow(/not found/i);
+    expect(svc.planner.list({ from: '2030-06-03', to: '2030-06-03' })).toEqual(june3);
     run({ type: 'plan.remove', label: 'Remove lunch', id: june3[0].id });
     expect(svc.planner.list({ from: '2030-06-03', to: '2030-06-03' })).toHaveLength(0);
 

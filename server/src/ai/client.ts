@@ -8,6 +8,8 @@ export class AiError extends Error {
   constructor(
     message: string,
     readonly cause?: unknown,
+    /** Set when asking again may work; `afterMs` is the delay the server asked for. */
+    readonly retry?: { afterMs?: number },
   ) {
     super(message);
     this.name = 'AiError';
@@ -30,6 +32,13 @@ export interface ChatMessage {
 }
 
 type Fetch = typeof fetch;
+type Sleep = (ms: number) => Promise<void>;
+
+/** Waits between the tries of a chat request that failed for a passing reason. */
+const RETRY_DELAYS_MS = [1000, 3000];
+const MAX_RETRY_AFTER_MS = 10_000;
+const PASSING_STATUS = new Set([429, 500, 502, 503, 504]);
+const sleepFor: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -123,7 +132,7 @@ function sortGeminiModels(ids: string[]): string[] {
  * One client for any OpenAI-compatible server (Ollama, LM Studio, llama.cpp, Google Gemini...).
  * The address comes from the server's own configuration or a fixed provider preset, never an arbitrary user URL.
  */
-export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
+export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch, sleep: Sleep = sleepFor) {
   const queue = createQueue(config.maxConcurrent);
   const busy = new Set<number>();
   const modelCache = new Map<string, { at: number; models: ModelInfo[] }>();
@@ -143,11 +152,18 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
         res = await fetchImpl(url, { ...init, headers, redirect: 'error', signal: AbortSignal.timeout(config.timeoutMs) });
       } catch (err) {
         const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
-        throw new AiError(timedOut ? 'The AI server took too long to answer' : 'The AI server cannot be reached', err);
+        // A timeout is not retried: the person has already waited long enough.
+        if (timedOut) throw new AiError('The AI server took too long to answer', err);
+        throw new AiError('The AI server cannot be reached', err, {});
       }
       if (!res.ok) {
         const detail = await res.text().catch(() => '');
-        throw new AiError(`The AI server answered with an error (${res.status})`, detail ? detail.slice(0, 300) : undefined);
+        const seconds = Number(res.headers.get('retry-after'));
+        throw new AiError(
+          `The AI server answered with an error (${res.status})`,
+          detail ? detail.slice(0, 300) : undefined,
+          PASSING_STATUS.has(res.status) ? { afterMs: seconds > 0 ? seconds * 1000 : undefined } : undefined,
+        );
       }
       try {
         return await res.json();
@@ -156,29 +172,47 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch) {
       }
     };
 
+    /** Tries again after a passing failure, unless the server asks for a longer wait than a person would sit through. */
+    const withRetry = async <T>(job: () => Promise<T>): Promise<T> => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await job();
+        } catch (err) {
+          const delay = RETRY_DELAYS_MS[attempt];
+          if (delay === undefined || !(err instanceof AiError) || !err.retry) throw err;
+          const wait = err.retry.afterMs ?? delay;
+          if (wait > MAX_RETRY_AFTER_MS) throw err;
+          await sleep(wait);
+        }
+      }
+    };
+
     const runChat = (args: { household: number; model: string; messages: ChatMessage[]; json?: boolean }): Promise<string> =>
-      queue(async () => {
-        const model = base?.hostname === GEMINI_OPENAI_URL.hostname ? normalizeGeminiModel(args.model) : args.model;
-        const body = {
-          model,
-          stream: false,
-          temperature: 0.2,
-          ...(args.json ? { response_format: { type: 'json_object' } } : {}),
-          messages: args.messages.map((m) => ({
-            role: m.role,
-            content: m.images?.length
-              ? [{ type: 'text', text: m.content }, ...m.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
-              : m.content,
-          })),
-        };
-        const out = await call(`${baseHref}/chat/completions`, { method: 'POST', body: JSON.stringify(body) });
-        const content =
-          isRecord(out) && Array.isArray(out.choices) && isRecord(out.choices[0]) && isRecord(out.choices[0].message)
-            ? out.choices[0].message.content
-            : undefined;
-        if (typeof content !== 'string' || content.trim() === '') throw new AiError('The model gave an empty answer');
-        return content;
-      });
+      // The wait between two tries is spent outside the queue, so it does not hold a slot other households need.
+      withRetry(() =>
+        queue(async () => {
+          const model = base?.hostname === GEMINI_OPENAI_URL.hostname ? normalizeGeminiModel(args.model) : args.model;
+          const body = {
+            model,
+            stream: false,
+            temperature: 0.2,
+            ...(args.json ? { response_format: { type: 'json_object' } } : {}),
+            messages: args.messages.map((m) => ({
+              role: m.role,
+              content: m.images?.length
+                ? [{ type: 'text', text: m.content }, ...m.images.map((url) => ({ type: 'image_url', image_url: { url } }))]
+                : m.content,
+            })),
+          };
+          const out = await call(`${baseHref}/chat/completions`, { method: 'POST', body: JSON.stringify(body) });
+          const content =
+            isRecord(out) && Array.isArray(out.choices) && isRecord(out.choices[0]) && isRecord(out.choices[0].message)
+              ? out.choices[0].message.content
+              : undefined;
+          if (typeof content !== 'string' || content.trim() === '') throw new AiError('The model gave an empty answer', undefined, {});
+          return content;
+        }),
+      );
 
     const client = {
       get enabled() {

@@ -903,6 +903,7 @@ export const en = {
   'assistant.failed': 'The assistant could not answer, try again.',
   'assistant.open': 'Open {screen}',
   'assistant.apply': 'Confirm',
+  'assistant.retry': 'Try again',
   'assistant.applied': 'Done',
   'assistant.actionFailed': 'Could not apply this action, try again.',
   'assistant.action.replace': 'replaces existing',

@@ -909,6 +909,7 @@ export const fr: Messages = {
   'assistant.failed': 'L’assistant n’a pas pu répondre, réessayez.',
   'assistant.open': 'Ouvrir {screen}',
   'assistant.apply': 'Confirmer',
+  'assistant.retry': 'Réessayer',
   'assistant.applied': 'Fait',
   'assistant.actionFailed': 'Impossible d’appliquer cette action, réessayez.',
   'assistant.action.replace': 'remplace l’existant',

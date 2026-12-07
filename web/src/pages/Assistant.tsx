@@ -169,6 +169,7 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
   const [applying, setApplying] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const [unanswered, setUnanswered] = useState<{ image: string | null } | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
@@ -194,7 +195,13 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
     setTurns(next);
     if (!overrideText) setText('');
     setImage(null);
+    await ask(next, attached);
+  };
+
+  /** Asks for the answer to the last question of `next`; also used to try again without repeating the question. */
+  const ask = async (next: Turn[], attached: string | null) => {
     setFailed(null);
+    setUnanswered(null);
     setWaiting(true);
     try {
       const messages = next.slice(-KEEP).map((turn) => {
@@ -223,6 +230,7 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
       ]);
     } catch (err) {
       setFailed(localizeError(t, err instanceof Error ? err.message : t('assistant.failed')));
+      setUnanswered({ image: attached });
     } finally {
       setWaiting(false);
     }
@@ -232,6 +240,7 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
     const key = `${turnIdx}:${actionIdx}`;
     setApplying(key);
     setFailed(null);
+    setUnanswered(null);
     try {
       await run(() => api.post('/ai/actions/execute', action));
       setTurns((prev) =>
@@ -280,6 +289,7 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
   const clearChat = () => {
     setTurns([]);
     setFailed(null);
+    setUnanswered(null);
     saveTurns([]);
   };
 
@@ -495,6 +505,12 @@ export function Assistant({ onClose, screen = 'home' }: { onClose: () => void; s
           <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-xs text-danger">
             {failed}
           </p>
+        )}
+        {unanswered && (
+          <Button compact variant="ghost" className="self-start" onClick={() => void ask(turns, unanswered.image)}>
+            <ArrowCounterClockwise size={14} />
+            {t('assistant.retry')}
+          </Button>
         )}
         <div ref={endRef} />
       </div>

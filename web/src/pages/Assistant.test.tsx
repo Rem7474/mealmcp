@@ -44,6 +44,19 @@ describe('Assistant', () => {
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
 
+  it('tries the same question again without repeating it', async () => {
+    const { calls } = mockApi({ 'POST /ai/chat': { status: 400, body: { error: 'The AI server is not available for this household' } } });
+    renderApp(<Assistant onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    const asked = calls.filter((c) => c.path === '/ai/chat');
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.body).toEqual(asked[0]?.body);
+    expect(screen.getAllByText('hello')).toHaveLength(1);
+  });
+
   it('shows quick prompts and confirms a proposed action card in one tap', async () => {
     const action = {
       type: 'shopping.add' as const,
