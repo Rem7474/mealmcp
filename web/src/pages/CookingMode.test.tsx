@@ -56,6 +56,13 @@ describe('matchStepIngredients', () => {
     expect(matched.map((i) => i.name)).toEqual(['Tomates cerises', "Huile d'olive"]);
   });
 
+  it('treats the œ ligature like "oe", without confusing "bœuf" with "œuf"', () => {
+    const eggs: Ingredient = { id: 4, productId: 13, name: 'Œufs', quantity: 2, unit: 'piece', note: null, toTaste: false };
+    expect(matchStepIngredients('Battre les oeufs.', [eggs])).toEqual([eggs]);
+    expect(matchStepIngredients('Casser les œufs.', [{ ...eggs, name: 'Oeuf' }])).toHaveLength(1);
+    expect(matchStepIngredients('Faire revenir le bœuf.', [eggs])).toEqual([]);
+  });
+
   it('returns empty array when no ingredient is mentioned', () => {
     expect(matchStepIngredients('Préchauffer le four.', ingredients)).toEqual([]);
   });

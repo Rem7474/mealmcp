@@ -1,3 +1,5 @@
+import { expandLigatures } from './names.js';
+
 /**
  * Dietary restrictions, allergens and dislikes, checked against ingredient names.
  *
@@ -30,8 +32,7 @@ export type Allergen = (typeof ALLERGENS)[number];
 export type DietSettings = { diets?: Diet[]; allergens?: Allergen[]; avoid?: string[] };
 
 const normalize = (s: string) =>
-  s
-    .toLowerCase()
+  expandLigatures(s.toLowerCase())
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
