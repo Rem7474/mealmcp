@@ -1,7 +1,7 @@
 {
   "name": "mealmcp",
   "private": true,
-  "version": "1.6.6",
+  "version": "1.8.4",
   "license": "MIT",
   "type": "module",
   "workspaces": [

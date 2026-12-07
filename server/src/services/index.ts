@@ -9,6 +9,7 @@ import { createPlannerService } from './planner.js';
 import { createPriceService } from './prices.js';
 import { createProductSheetService } from './productSheet.js';
 import { createProductService } from './products.js';
+import { createProjectionService } from './projection.js';
 import { createPurchaseService } from './purchase.js';
 import { createRecipeService } from './recipes.js';
 import { createSeasonService } from './seasons.js';
@@ -33,18 +34,19 @@ export function createServices(db: Db, householdId: number) {
   const equipment = createEquipmentService(db, householdId);
   const seasons = createSeasonService(settings);
   const recipes = createRecipeService(db, householdId, products, stock, settings, equipment, seasons);
-  const planner = createPlannerService(db, householdId, recipes, stock, settings);
+  const projection = createProjectionService(db, householdId, products, stock, recipes);
+  const planner = createPlannerService(db, householdId, recipes, stock, settings, projection);
   const nutrition = createNutritionService(db, householdId, settings, products, recipes, planner);
   const prices = createPriceService(db, householdId, products);
   const productSheet = createProductSheetService(db, householdId, products, stock, prices);
-  const budget = createBudgetService(db, householdId, products, stock, recipes, planner, prices);
+  const budget = createBudgetService(db, householdId, products, stock, recipes, planner, prices, projection);
   const weekPlan = createWeekPlanService(db, householdId, recipes, planner, settings, products);
-  const shopping = createShoppingService(db, householdId, products, stock, recipes, planner, budget, seasons);
+  const shopping = createShoppingService(db, householdId, products, stock, recipes, planner, budget, seasons, projection);
   const purchase = createPurchaseService(db, products, stock, shopping, budget);
   const catalog = createCatalogService(householdId, products, stock);
   const starter = createStarterService(products, stock, recipes);
   const context = createContextService(settings, stock, recipes, planner, seasons, equipment, budget);
-  const nextActions = createNextActionsService(stock, recipes, planner, shopping, budget);
+  const nextActions = createNextActionsService(stock, recipes, planner, shopping, budget, projection);
   return {
     purchase,
     starter,
@@ -61,6 +63,7 @@ export function createServices(db: Db, householdId: number) {
     stock,
     recipes,
     planner,
+    projection,
     budget,
     prices,
     shopping,

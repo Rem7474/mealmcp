@@ -1,16 +1,17 @@
 import { and, eq, isNotNull, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
-import { type Location, productAliases, productBarcodes, products, stockItems } from '../db/schema.js';
+import { type Location, productAliases, productBarcodes, products, shoppingItems, stockItems } from '../db/schema.js';
 import { normalizeGtin } from '../domain/barcode.js';
-import { FORMAT_UNITS, guessLocation } from '../domain/buyFormat.js';
+import { FORMAT_UNITS, guessLocation, roundToPacks } from '../domain/buyFormat.js';
 import { guessCategory, isFoodProduct, tracksStock } from '../domain/categories.js';
+import { convertQuantity } from '../domain/convert.js';
 import type { Allergen } from '../domain/diet.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
 import type { ProductNutrition } from '../domain/nutrition.js';
 import type { aliasAdd, productUpdate, productUpdateByRef } from '../domain/schemas.js';
 import { shownPrice } from '../domain/unitPrice.js';
-import { normalizeUnit } from '../domain/units.js';
+import { normalizeUnit, round } from '../domain/units.js';
 import { effectiveExpiry, printedDate, type ShelfLifeProduct } from './shelfLife.js';
 
 const key = (name: string) => name.trim().toLowerCase();
@@ -90,6 +91,21 @@ export function createProductService(db: Db, hid: number) {
     unit: b.unit,
     label: b.label,
   });
+
+  /** Loose produce and staples have no format, and a free unit (a can, a pack) says nothing about a size. */
+  const writeFormat = (
+    product: { id: number; name: string; category: string | null; buyLoose: boolean; isStaple: boolean },
+    size: number,
+    unit: string,
+    source: 'learned' | 'catalog',
+  ) => {
+    if (product.buyLoose || product.isStaple || size <= 0 || !(FORMAT_UNITS as readonly string[]).includes(unit)) return;
+    if ((product.category ?? guessCategory(product.name)) === 'produce') return;
+    db.update(products)
+      .set({ buyPackSize: size, buyPackUnit: unit, buyPackSource: source })
+      .where(and(mine, eq(products.id, product.id)))
+      .run();
+  };
 
   const svc = {
     /** Every product with the other names it goes by. */
@@ -249,7 +265,9 @@ export function createProductService(db: Db, hid: number) {
       const changes = {
         ...rest,
         ...(staple !== undefined ? { isStaple: staple } : {}),
-        ...(buyPack !== undefined ? { buyPackSize: buyPack?.size ?? null, buyPackUnit: buyPack?.unit ?? null } : {}),
+        ...(buyPack !== undefined
+          ? { buyPackSize: buyPack?.size ?? null, buyPackUnit: buyPack?.unit ?? null, buyPackSource: buyPack ? ('manual' as const) : null }
+          : {}),
         ...(allergens !== undefined ? { allergens: allergens === null ? null : JSON.stringify(allergens) } : {}),
         ...(drained !== undefined ? { drainedRatio: drained ? drained.drainedGrams / drained.netGrams : null } : {}),
         ...(name !== undefined ? { name: name.trim(), nameKey: key(name) } : {}),
@@ -267,6 +285,7 @@ export function createProductService(db: Db, hid: number) {
         after.thawedShelfLifeDays !== before.thawedShelfLifeDays ||
         after.category !== before.category; // the category gives the default freezer durations
       if (clockChanged) svc.refreshStoredExpiries(before, after);
+      if (buyPack) svc.roundEstimatedLines(after, buyPack);
       return after;
     },
 
@@ -284,19 +303,50 @@ export function createProductService(db: Db, hid: number) {
     },
 
     /**
-     * A purchase line teaches the format the product is bought in (eggs by 6, skyr by 450 g): the last one seen wins.
-     * Loose produce and staples have none, and a line in a free unit (a can, a pack) says nothing about a size.
+     * A purchase line teaches the format the product is bought in (eggs by 6, skyr by 450 g): the last one seen wins,
+     * except over a format set by hand. A line only says how much was bought in all, so a whole number of the known
+     * packs (two of 450 g) is not a new, bigger format.
      */
     learnFormat(productId: number, quantity: number, unit: string) {
       const product = svc.get(productId);
       const u = normalizeUnit(unit);
-      if (product.buyLoose || product.isStaple || quantity <= 0 || !(FORMAT_UNITS as readonly string[]).includes(u)) return;
-      if ((product.category ?? guessCategory(product.name)) === 'produce') return;
-      if (product.buyPackSize === quantity && product.buyPackUnit === u) return;
-      db.update(products)
-        .set({ buyPackSize: quantity, buyPackUnit: u })
-        .where(and(mine, eq(products.id, productId)))
-        .run();
+      if (product.buyPackSource === 'manual') return;
+      if (product.buyPackSize && product.buyPackUnit === u) {
+        const packs = quantity / product.buyPackSize;
+        if (Math.round(packs) >= 1 && Math.abs(packs - Math.round(packs)) < 1e-6) return;
+      }
+      writeFormat(product, quantity, u, 'learned');
+    },
+
+    /** The real pack size is now known: shopping lines still waiting on a typical one are rounded to it. */
+    roundEstimatedLines(product: Parameters<typeof convertQuantity>[3] & { id: number }, pack: { size: number; unit: string }) {
+      const waiting = and(
+        eq(shoppingItems.householdId, hid),
+        eq(shoppingItems.productId, product.id),
+        eq(shoppingItems.checked, false),
+        isNotNull(shoppingItems.estimatedPackSize),
+      );
+      for (const line of db.select().from(shoppingItems).where(waiting).all()) {
+        const need = line.neededQuantity ?? line.quantity;
+        const inPackUnit = need === null ? null : convertQuantity(need, line.unit, pack.unit, product);
+        if (inPackUnit === null) continue;
+        const { quantity } = roundToPacks(inPackUnit, pack.size);
+        db.update(shoppingItems)
+          .set({
+            quantity,
+            unit: pack.unit,
+            neededQuantity: quantity > inPackUnit + 1e-9 ? round(inPackUnit) : null,
+            estimatedPackSize: null,
+          })
+          .where(and(eq(shoppingItems.householdId, hid), eq(shoppingItems.id, line.id)))
+          .run();
+      }
+    },
+
+    /** The pack the catalogue describes for a scanned code, only for a product that has no format yet. */
+    fillFormat(productId: number, quantity: number, unit: string) {
+      const product = svc.get(productId);
+      if (!product.buyPackSize) writeFormat(product, quantity, normalizeUnit(unit), 'catalog');
     },
 
     /**

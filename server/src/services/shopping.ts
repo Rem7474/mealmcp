@@ -9,11 +9,13 @@ import { addDays, today } from '../domain/dates.js';
 import { NotFoundError } from '../domain/errors.js';
 import { costCents, toCents } from '../domain/pricing.js';
 import type { shoppingAdd, shoppingComplete, shoppingGenerate } from '../domain/schemas.js';
+import { typicalFormat } from '../domain/typicalFormats.js';
 import { shownPrice } from '../domain/unitPrice.js';
 import { normalizeUnit, round, toBase } from '../domain/units.js';
 import type { BudgetService } from './budget.js';
 import type { PlannerService } from './planner.js';
 import type { ProductService } from './products.js';
+import type { ExpiryWarning, ProjectionService, Shortfall } from './projection.js';
 import type { RecipeService } from './recipes.js';
 import type { SeasonService } from './seasons.js';
 import { type StockService, stockKey } from './stock.js';
@@ -27,6 +29,7 @@ export function createShoppingService(
   planner: PlannerService,
   budget: BudgetService,
   seasons: SeasonService,
+  projection: ProjectionService,
 ) {
   const mine = eq(shoppingItems.householdId, hid);
   const view = () =>
@@ -44,6 +47,7 @@ export function createShoppingService(
         source: shoppingItems.source,
         priceCents: shoppingItems.priceCents,
         neededQuantity: shoppingItems.neededQuantity,
+        estimatedPackSize: shoppingItems.estimatedPackSize,
         location: shoppingItems.location,
         defaultLocation: products.defaultLocation,
         buyPackSize: products.buyPackSize,
@@ -69,10 +73,11 @@ export function createShoppingService(
     buyLoose,
     defaultLocation,
     neededQuantity,
+    estimatedPackSize,
     ...row
   }: Row) => {
     // Bought in packs: how big one is, how many, and what is left over once the meals are served.
-    const packSize = !buyLoose && buyPackSize && buyPackUnit === row.unit ? buyPackSize : null;
+    const packSize = estimatedPackSize ?? (!buyLoose && buyPackSize && buyPackUnit === row.unit ? buyPackSize : null);
     const surplus =
       neededQuantity != null && row.quantity != null && row.quantity > neededQuantity ? round(row.quantity - neededQuantity) : 0;
     const cost = row.quantity != null ? costCents({ unitPrice, priceUnit, gramsPerPiece, gramsPerMl }, row.quantity, row.unit) : null;
@@ -88,6 +93,8 @@ export function createShoppingService(
       trackStock,
       needed: neededQuantity,
       packSize,
+      /** The pack size is a typical one, not one known for this household. */
+      packEstimated: estimatedPackSize !== null,
       packs: packSize && row.quantity != null ? round(row.quantity / packSize) : null,
       surplus,
       /** Where it will be put away (null when the product is not tracked in kitchen stock). */
@@ -101,7 +108,7 @@ export function createShoppingService(
 
   type Meal = { id: number; date: string; mealType: string; title: string; recipeId: number | null };
   /** Adds `meals`: the planned meals a generated line is for, earliest first. */
-  const withMeals = <T extends { id: number }>(items: T[]) => {
+  const withMeals = <T extends { id: number; source: string }>(items: T[]) => {
     const links =
       items.length === 0
         ? []
@@ -125,10 +132,11 @@ export function createShoppingService(
             )
             .orderBy(mealPlan.date, mealPlan.id)
             .all();
-    return items.map((i) => ({
-      ...i,
-      meals: links.filter((l) => l.itemId === i.id).map(({ itemId: _item, ...meal }): Meal => meal),
-    }));
+    return items.map((i) => {
+      const meals = links.filter((l) => l.itemId === i.id).map(({ itemId: _item, ...meal }): Meal => meal);
+      // A generated line that no meal asks for is there to restock.
+      return { ...i, meals, restockOnly: i.source === 'plan' && meals.length === 0 };
+    });
   };
 
   return {
@@ -200,12 +208,14 @@ export function createShoppingService(
 
     /** Checks or unchecks an item; `price` (major units, null to clear) is what the line cost; `quantity` updates the amount. */
     setChecked(id: number, checked: boolean, price?: number | null, quantity?: number, location?: Location | null) {
-      this.get(id);
+      const current = this.get(id);
       db.update(shoppingItems)
         .set({
           checked,
           ...(price !== undefined ? { priceCents: price === null ? null : toCents(price) } : {}),
           ...(quantity !== undefined ? { quantity } : {}),
+          // A corrected quantity is what was really bought, no longer a guess; the same one sent back changes nothing.
+          ...(quantity !== undefined && quantity !== current.quantity ? { estimatedPackSize: null } : {}),
           ...(location !== undefined ? { location } : {}),
         })
         .where(and(mine, eq(shoppingItems.id, id)))
@@ -221,13 +231,14 @@ export function createShoppingService(
     },
 
     /**
-     * Rebuilds the generated part of the list: everything the uncooked planned
-     * meals need between two dates, minus what is in stock (other units count when the product has
-     * the conversion), plus restocking of products under their minimum. Staples, "to taste"
-     * ingredients and products with a "plenty of it" marker are never added; countable items are
-     * rounded up to whole pieces. Manually added items are left untouched.
+     * Rebuilds the generated part of the list from the stock projection: what each uncooked planned meal between two
+     * dates cannot get once the meals before it are served, plus restocking of products under their minimum. Each
+     * line is linked to the meals that go short, earliest first. With `shoppingDate` (the day of the trip, made
+     * before cooking), shortfalls of earlier days cannot be bought in time and are returned apart. Staples, "to taste"
+     * ingredients and products with a "plenty of it" marker are never added; countable items are rounded up to whole
+     * pieces. Manually added items are left untouched.
      */
-    generateFromPlan({ from, to, includeLowStock }: z.infer<typeof shoppingGenerate>) {
+    generate({ from, to, includeLowStock, shoppingDate, minStockDays }: z.infer<typeof shoppingGenerate>) {
       const needs = new Map<
         string,
         { productId: number; unit: string; mealQuantity: number; lowStockQuantity: number; meals: Map<number, number> }
@@ -241,25 +252,48 @@ export function createShoppingService(
         }
         return entry;
       };
-      const needMeal = (productId: number, unit: string, quantity: number, mealId: number) => {
-        const entry = entryOf(productId, unit);
-        entry.mealQuantity += quantity;
-        entry.meals.set(mealId, (entry.meals.get(mealId) ?? 0) + quantity);
-      };
 
-      for (const meal of planner.list({ from, to })) {
-        if (!meal.recipeId || meal.cooked) continue;
-        const recipe = recipeService.get(meal.recipeId);
-        for (const ing of recipe.ingredients)
-          if (!ing.toTaste) needMeal(ing.productId, ing.unit, (ing.quantity * meal.servings) / recipe.servings, meal.id);
-      }
+      const { meals, ledger, products: byId } = projection.project({ from, to });
+      const notCoverable: (Shortfall & { mealId: number; meal: string })[] = [];
+      const expiryWarnings: ExpiryWarning[] = meals.flatMap((m) => m.expiryWarnings);
+      for (const meal of meals)
+        for (const ing of meal.ingredients) {
+          if (ing.missing <= 0) continue;
+          if (shoppingDate && meal.date < shoppingDate) {
+            notCoverable.push({
+              productId: ing.productId,
+              ingredient: ing.name,
+              missing: round(ing.missing),
+              unit: ing.unit,
+              date: meal.date,
+              mealId: meal.mealId,
+              meal: meal.name,
+            });
+            continue;
+          }
+          const entry = entryOf(ing.productId, ing.unit);
+          entry.mealQuantity += ing.missing;
+          entry.meals.set(meal.mealId, (entry.meals.get(meal.mealId) ?? 0) + ing.missing);
+        }
+
       if (includeLowStock) {
-        for (const p of productService.list())
-          if (p.minStock != null) entryOf(p.id, p.defaultUnit).lowStockQuantity += toDrainedFrame(p, p.minStock, p.defaultUnit);
+        // With `minStockDays`, what the meals planned just after the period will use is a threshold too.
+        const ahead = new Map<number, number>();
+        if (minStockDays)
+          for (const ing of projection.demand(addDays(to, 1), addDays(to, minStockDays))) {
+            const product = byId.get(ing.productId)!;
+            const quantity = convertQuantity(toNetFrame(product, ing.quantity, ing.unit), ing.unit, product.defaultUnit, product);
+            if (quantity !== null) ahead.set(product.id, (ahead.get(product.id) ?? 0) + quantity);
+          }
+        for (const product of byId.values()) {
+          const threshold = Math.max(product.minStock ?? 0, ahead.get(product.id) ?? 0);
+          if (threshold <= 0 || product.isStaple || ledger.hasApproximate(product.id)) continue;
+          const short = threshold - ledger.left(product, product.defaultUnit, today()).total;
+          if (short > 1e-6)
+            entryOf(product.id, product.defaultUnit).lowStockQuantity += toDrainedFrame(product, short, product.defaultUnit);
+        }
       }
 
-      const snap = stock.snapshot();
-      const byId = new Map(productService.list().map((p) => [p.id, p]));
       db.transaction(() => {
         // Keep prices already entered on generated lines across regenerations.
         const prices = new Map(
@@ -270,20 +304,9 @@ export function createShoppingService(
         db.delete(shoppingItems)
           .where(and(mine, eq(shoppingItems.source, 'plan'), eq(shoppingItems.checked, false)))
           .run();
-        // The same stock must not cover two needs of one product in different units (2 pieces and 300 g of the
-        // same thing): what an earlier need already claimed is taken off before the next one is compared.
-        const claimed = new Map<number, { quantity: number; unit: string }[]>();
         for (const [k, n] of needs) {
           const product = byId.get(n.productId)!;
-          if (product.isStaple || snap.hasApproximate(product.id)) continue;
-          const totalNeed = n.mealQuantity + n.lowStockQuantity;
-          const taken = (claimed.get(product.id) ?? []).reduce(
-            (sum, c) => sum + (convertQuantity(c.quantity, c.unit, n.unit, product) ?? 0),
-            0,
-          );
-          const free = Math.max(0, snap.available(product, n.unit) - taken);
-          const short = round(totalNeed - free);
-          claimed.set(product.id, [...(claimed.get(product.id) ?? []), { quantity: Math.min(totalNeed, free), unit: n.unit }]);
+          const short = round(n.mealQuantity + n.lowStockQuantity);
           // Nobody buys 0.25 of a lemon: round countable items up to whole pieces.
           const missing = n.unit === 'piece' ? Math.ceil(short - 1e-9) : short;
           if (missing > 0) {
@@ -292,13 +315,21 @@ export function createShoppingService(
             let unit = n.unit;
             let needed: number | null = null;
             // A product bought in packs (eggs by 6, skyr 450 g) is rounded up to whole packs; the rest is surplus.
-            if (!product.buyLoose && product.buyPackSize && product.buyPackUnit) {
-              const inPackUnit = convertQuantity(quantity, n.unit, product.buyPackUnit, product);
+            // Without a format of its own, a common product gets the typical one, marked as an estimate.
+            const own = product.buyPackSize && product.buyPackUnit ? { size: product.buyPackSize, unit: product.buyPackUnit } : null;
+            const guessable = !own && (product.category ?? guessCategory(product.name)) !== 'produce' && isFoodProduct(product);
+            const format = product.buyLoose
+              ? null
+              : (own ?? (guessable ? typicalFormat([product.name, ...product.aliases], n.unit) : null));
+            let estimatedPackSize: number | null = null;
+            if (format) {
+              const inPackUnit = convertQuantity(quantity, n.unit, format.unit, product);
               if (inPackUnit !== null) {
-                const rounded = roundToPacks(inPackUnit, product.buyPackSize).quantity;
+                const rounded = roundToPacks(inPackUnit, format.size).quantity;
                 if (rounded > inPackUnit + 1e-9) needed = round(inPackUnit);
                 quantity = rounded;
-                unit = product.buyPackUnit;
+                unit = format.unit;
+                if (!own) estimatedPackSize = format.size;
               }
             }
             const line = db
@@ -310,23 +341,24 @@ export function createShoppingService(
                 unit,
                 source: 'plan',
                 neededQuantity: needed,
+                estimatedPackSize,
                 priceCents: prices.get(stockKey(n.productId, unit)) ?? prices.get(k) ?? null,
               })
               .returning()
               .get();
-            // Attribute to meals only what stock did not cover for the meals themselves, never diluted by minStock.
-            const mealShort = n.mealQuantity > 0 ? Math.max(0, round(n.mealQuantity - free)) : 0;
-            const mealAttributed = n.unit === 'piece' ? Math.min(missing, Math.ceil(mealShort - 1e-9)) : Math.min(missing, mealShort);
-            if (mealAttributed > 0) {
-              for (const [mealId, q] of n.meals)
-                db.insert(shoppingItemMeals)
-                  .values({ shoppingItemId: line.id, mealId, quantity: round((q / n.mealQuantity) * mealAttributed) })
-                  .run();
-            }
+            for (const [mealId, quantity] of n.meals)
+              db.insert(shoppingItemMeals)
+                .values({ shoppingItemId: line.id, mealId, quantity: round(quantity) })
+                .run();
           }
         }
       });
-      return this.list();
+      return { items: this.list(), notCoverable, expiryWarnings };
+    },
+
+    /** The list alone, after rebuilding it (see `generate`). */
+    generateFromPlan(input: z.infer<typeof shoppingGenerate>) {
+      return this.generate(input).items;
     },
 
     /**
@@ -410,7 +442,8 @@ export function createShoppingService(
         let movedToStock = 0;
         let completedNonStock = 0;
         for (const item of bought) {
-          if (item.quantity != null) productService.learnFormat(item.productId, item.quantity, item.unit);
+          // An estimate bought as it stood says nothing about the real pack: learning it would turn a guess into a habit.
+          if (item.quantity != null && !item.packEstimated) productService.learnFormat(item.productId, item.quantity, item.unit);
           if (item.trackStock) {
             // Put away where asked for the whole trip, else where this line was sent, else the product's usual place.
             const where = location ?? item.storeIn ?? 'pantry';

@@ -29,6 +29,7 @@ Nutrition is an optional module (household setting nutrition.enabled, off by def
 Waste: discard_stock records food thrown away (with its estimated cost) and get_waste_summary reports it.
 Several items at once? Use the *_bulk tools instead of many single calls. One product in detail (settings, stock, prices, waste, recipes)? get_product reads it all at once.
 Money: amounts you send are decimal numbers in the household currency (2.49); amounts you receive are integers in cents (249). Record purchases with record_expense so prices feed the cost estimates.
+Stock over time: planned meals use the stock in date order. plan_meal returns stockShortfalls, check_recipe_availability takes a date, and a recurring habit (skyr every weekday) is counted once each occurrence is planned.
 Typical flow: plan meals (plan_meal) -> generate_shopping_list for the planned period -> check items while shopping -> complete_shopping moves them into stock -> cook_planned_meal takes ingredients out of stock.`;
 
 /** MCP adapter: exposes the same services as the REST API, as tools for AI clients. */

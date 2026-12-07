@@ -86,10 +86,11 @@ export function createKitchenRoutes(db: Db) {
     (req, res) => void res.status(201).json(kitchen(req).recipes.createMany(s.recipeCreateMany.parse(req.body).recipes)),
   );
   r.get('/recipes/:id', (req, res) => void res.json(kitchen(req).recipes.get(id(req.params))));
-  r.get(
-    '/recipes/:id/availability',
-    (req, res) => void res.json(kitchen(req).recipes.availability(s.recipeAvailability.parse({ ...req.query, id: id(req.params) }))),
-  );
+  r.get('/recipes/:id/availability', (req, res) => {
+    const { date, mealType, ...input } = s.datedAvailability.parse({ ...req.query, id: id(req.params) });
+    const { recipes, projection } = kitchen(req);
+    res.json(date ? projection.availability({ ...input, date, mealType }) : recipes.availability(input));
+  });
   r.get('/recipes/:id/stats', (req, res) => void res.json(kitchen(req).planner.recipeStats(id(req.params))));
   r.post('/recipes', (req, res) => void res.status(201).json(kitchen(req).recipes.create(s.recipeCreate.parse(req.body))));
   r.patch(
@@ -155,7 +156,7 @@ export function createKitchenRoutes(db: Db) {
   r.post('/shopping', (req, res) => void res.status(201).json(kitchen(req).shopping.add(s.shoppingAdd.parse(req.body))));
   r.post('/shopping/from-text', (req, res) => void res.json(kitchen(req).purchase.parse(s.purchaseText.parse(req.body).text)));
   r.post('/shopping/from-text/apply', (req, res) => void res.json(kitchen(req).purchase.apply(s.purchaseApply.parse(req.body))));
-  r.post('/shopping/generate', (req, res) => void res.json(kitchen(req).shopping.generateFromPlan(s.shoppingGenerate.parse(req.body))));
+  r.post('/shopping/generate', (req, res) => void res.json(kitchen(req).shopping.generate(s.shoppingGenerate.parse(req.body))));
   r.post('/shopping/complete', (req, res) => {
     const { location, ...opts } = s.shoppingComplete.parse(req.body ?? {});
     res.json(kitchen(req).shopping.completePurchase(location, opts));

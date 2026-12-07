@@ -16,3 +16,6 @@ export function addDays(date: string, days: number): string {
   const [y, m, d] = date.split('-').map(Number);
   return iso(new Date(y, m - 1, d + days));
 }
+
+/** The later of two ISO dates. */
+export const laterOf = (a: string, b: string) => (a.localeCompare(b) > 0 ? a : b);

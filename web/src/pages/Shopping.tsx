@@ -15,12 +15,23 @@ import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
 import { addDays, currencySymbol, formatDay, formatMoney, formatQty, LOCATIONS, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
-import type { BudgetStatus, CatalogLookup, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
+import type { BudgetStatus, CatalogLookup, GeneratedShopping, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
 import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
+import { ProductSheet } from './ProductSheet';
 import { PurchaseFromText } from './PurchaseFromText';
 import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
-import { AISLES, LocationSelect, ProductDatalist, parseQty, productListFor, UnitPrice, useCurrency, usePriceOverview } from './shared';
+import {
+  AISLES,
+  LocationSelect,
+  ProductDatalist,
+  parseQty,
+  productListFor,
+  UnitPrice,
+  useCurrency,
+  usePriceOverview,
+  useProducts,
+} from './shared';
 
 type GroupBy = NonNullable<HouseholdSettings['shoppingGroupBy']>;
 type Group = { key: string; title: string | null; items: ShoppingItem[] };
@@ -71,6 +82,10 @@ export function Shopping() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
   const [editingQty, setEditingQty] = useState<number | null>(null);
+  // The product whose estimated pack size is being replaced by the real one, in its sheet.
+  const [sizing, setSizing] = useState<ShoppingItem | null>(null);
+  const { data: products = [] } = useProducts();
+  const sized = products.find((p) => p.id === sizing?.productId);
   const [typing, setTyping] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -128,6 +143,14 @@ export function Shopping() {
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-6">
         <ProductDatalist />
+        {sized && sizing?.packSize && (
+          <ProductSheet
+            key={sized.id}
+            product={sized}
+            estimate={{ size: sizing.packSize, unit: sizing.unit }}
+            onClose={() => setSizing(null)}
+          />
+        )}
         <div className="min-w-0 space-y-2 sm:space-y-4">
           <div className="flex flex-wrap items-center gap-1.5 sm:items-end sm:gap-2">
             <div className="mr-auto hidden sm:block">
@@ -393,6 +416,11 @@ export function Shopping() {
                                     <Badge tone="warn">{t('price.high')}</Badge>
                                   </span>
                                 )}
+                                {item.restockOnly && (
+                                  <span className="sm:hidden">
+                                    <Badge>{t('shopping.list.restock')}</Badge>
+                                  </span>
+                                )}
                                 {item.needed !== null && (
                                   <span className="text-xs text-muted" title={t('shopping.surplus.hint')}>
                                     {t('shopping.packs', {
@@ -401,6 +429,17 @@ export function Shopping() {
                                       surplus: formatQty(item.surplus, item.unit),
                                     })}
                                   </span>
+                                )}
+                                {item.packEstimated && !item.checked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSizing(item)}
+                                    aria-label={t('shopping.packEstimated.fix', { name: item.name })}
+                                    title={t('shopping.packEstimated.fix', { name: item.name })}
+                                    className="cursor-pointer"
+                                  >
+                                    <Badge>{t('shopping.packEstimated')}</Badge>
+                                  </button>
                                 )}
                                 {item.season === 'out' && !item.checked && (
                                   <span
@@ -452,9 +491,14 @@ export function Shopping() {
                               <Badge>{t('shopping.nonFood.badge')}</Badge>
                             </span>
                           )}
-                          {item.source === 'plan' && groupBy !== 'meal' && (
+                          {item.source === 'plan' && !item.restockOnly && groupBy !== 'meal' && (
                             <span className="hidden sm:inline">
                               <Badge tone="accent">{t('shopping.list.fromPlan')}</Badge>
+                            </span>
+                          )}
+                          {item.restockOnly && (
+                            <span className="hidden sm:inline">
+                              <Badge>{t('shopping.list.restock')}</Badge>
                             </span>
                           )}
                           {item.season === 'out' && !item.checked && (
@@ -657,12 +701,59 @@ function GenerateSheet({ onClose }: { onClose: () => void }) {
   const t = useT();
   const { run, pending } = useAction();
   const [range, setRange] = useState({ from: today(), to: addDays(today(), 6), includeLowStock: true });
+  const [shoppingDate, setShoppingDate] = useState('');
+  // What the list cannot solve: shown before closing.
+  const [report, setReport] = useState<GeneratedShopping | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    await run(() => api.post('/shopping/generate', range));
-    onClose();
+    const result = (await run(() => api.post('/shopping/generate', { ...range, ...(shoppingDate ? { shoppingDate } : {}) }))) as
+      | Partial<GeneratedShopping>
+      | undefined;
+    const { items = [], notCoverable = [], expiryWarnings = [] } = result ?? {};
+    if (notCoverable.length || expiryWarnings.length) setReport({ items, notCoverable, expiryWarnings });
+    else onClose();
   };
+
+  if (report)
+    return (
+      <Sheet title={t('shopping.generate.title')} onClose={onClose}>
+        <div className="space-y-3 text-sm">
+          {report.notCoverable.length > 0 && (
+            <section>
+              <h3 className="font-semibold">{t('shopping.generate.notCoverable')}</h3>
+              <ul className="list-disc pl-5">
+                {report.notCoverable.map((s) => (
+                  <li key={`${s.mealId}-${s.productId}-${s.unit}`}>
+                    {t('shopping.generate.shortItem', {
+                      day: formatDay(s.date),
+                      meal: s.meal,
+                      name: s.ingredient,
+                      qty: formatQty(s.missing, s.unit),
+                    })}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {report.expiryWarnings.length > 0 && (
+            <section>
+              <h3 className="font-semibold">{t('shopping.generate.expiry')}</h3>
+              <ul className="list-disc pl-5">
+                {report.expiryWarnings.map((w) => (
+                  <li key={`${w.stockId}-${w.date}-${w.ingredient}`}>
+                    {t('shopping.generate.expiryItem', { name: w.ingredient, expires: formatDay(w.expiresOn), use: formatDay(w.date) })}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          <Button variant="primary" onClick={onClose} className="h-12 w-full text-base">
+            {t('shopping.generate.done')}
+          </Button>
+        </div>
+      </Sheet>
+    );
 
   return (
     <Sheet title={t('shopping.generate.title')} onClose={onClose}>
@@ -688,6 +779,15 @@ function GenerateSheet({ onClose }: { onClose: () => void }) {
             />
           </Field>
         </div>
+        <Field label={t('shopping.generate.shoppingDate')}>
+          <Input
+            type="date"
+            aria-label={t('shopping.generate.shoppingDate')}
+            value={shoppingDate}
+            onChange={(e) => setShoppingDate(e.target.value)}
+            className="w-full"
+          />
+        </Field>
         <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-high px-3.5 text-sm font-medium">
           {t('shopping.generate.includeLowStock')}
           <input

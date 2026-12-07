@@ -20,7 +20,7 @@ export function registerBulkTools({ settings, equipment, products, stock, recipe
   );
   tool(
     'plan_meals_bulk',
-    'Plan many meals in one call (all or nothing). Same fields as plan_meal, in a meals array.',
+    'Plan many meals in one call (all or nothing). Same fields as plan_meal, in a meals array. Each meal returns its dietConflicts, stockShortfalls and expiryWarnings.',
     s.planAddMany.shape,
     rw,
     (a) => planner.addMany(a.meals),

@@ -184,6 +184,18 @@ describe('AI routes', () => {
     for (let i = 0; i < 25; i++) last = (await b.call('/api/ai/models')).status;
     expect(last).toBe(429);
   });
+
+  it('counts applied actions apart from the questions, with their own limit', async () => {
+    const b = await signUp();
+    const action = { type: 'shopping.add', label: 'Add milk', items: [{ name: 'Milk' }] };
+    const apply = async () => (await b.call('/api/ai/actions/execute', { json: action })).status;
+    const codes: number[] = [];
+    for (let i = 0; i < 61; i++) codes.push(await apply());
+    expect(codes.slice(0, 60)).not.toContain(429);
+    expect(codes[60]).toBe(429);
+    // The questions still have their whole allowance (an empty body is refused for itself, not for the rate).
+    expect((await b.call('/api/ai/chat', { json: {} })).status).toBe(400);
+  });
 });
 
 describe('plan the week with AI', () => {
@@ -293,7 +305,7 @@ describe('chat', () => {
     try {
       const ok = await b.call('/api/ai/chat', { json: { messages: [{ role: 'user', content: 'what now?' }] } });
       expect(ok.status).toBe(200);
-      expect(await ok.json()).toEqual({ reply: 'Cook the soup.', suggest: ['recipes'] });
+      expect(await ok.json()).toEqual({ reply: 'Cook the soup.', suggest: ['recipes'], actions: [] });
       expect(ok.headers.get('cache-control')).toBe('no-store');
       expect((await b.call('/api/ai/chat', { json: { messages: [] } })).status).toBe(400);
       expect((await b.call('/api/ai/chat', { json: { messages: [{ role: 'assistant', content: 'hi' }] } })).status).toBe(400);
@@ -303,6 +315,31 @@ describe('chat', () => {
     } finally {
       chatAnswer = '{"ok": true}';
     }
+  });
+
+  it('executes confirmed action cards and keeps Gemini API keys secret from status and settings', async () => {
+    const b = await signUp();
+    const exec = await b.call('/api/ai/actions/execute', {
+      json: {
+        type: 'shopping.add',
+        label: 'Add bread',
+        items: [{ name: 'Bread', quantity: 1, unit: 'piece' }],
+      },
+    });
+    expect(exec.status).toBe(200);
+    expect(await exec.json()).toEqual({ ok: true, count: 1 });
+    const list = await (await b.call('/api/shopping')).json();
+    expect(list.some((i: { name: string }) => i.name === 'Bread')).toBe(true);
+
+    // Owner saves a Gemini API key: never returned by /api/ai/status or /api/settings.
+    const secret = 'AIza-secret-route-test-key';
+    const cfg = await b.call('/api/ai/config', { method: 'PUT', json: { provider: 'server', apiKey: secret } });
+    expect(cfg.status).toBe(200);
+    const statusText = await cfg.text();
+    expect(statusText).toContain('"hasApiKey":true');
+    expect(statusText).not.toContain(secret);
+    const settingsText = await (await b.call('/api/settings')).text();
+    expect(settingsText).not.toContain(secret);
   });
 });
 

@@ -157,6 +157,8 @@ export interface Product {
   /** How it is usually bought (one pack holds this much). */
   buyPackSize?: number | null;
   buyPackUnit?: string | null;
+  /** Where that format comes from; one set by hand is kept over later purchases. */
+  buyPackSource?: 'manual' | 'learned' | 'catalog' | null;
   /** Bought loose: the shopping list is never rounded up to a pack. */
   buyLoose?: boolean;
   /** Where it is put away when bought; null: a guess from its aisle. */
@@ -348,6 +350,8 @@ export interface ShoppingItem {
   /** Size of one pack in `unit` and how many are on the line, when the product is bought in packs. */
   packSize: number | null;
   packs: number | null;
+  /** The pack size is a typical one, not one known for this household. */
+  packEstimated?: boolean;
   /** What is left over once the meals are served (`quantity` - `needed`). */
   surplus: number;
   /** Place chosen on the line (null: the usual one) and where it will go (null when not tracked in kitchen stock). */
@@ -356,9 +360,19 @@ export interface ShoppingItem {
   pricePer: ShownPrice;
   /** Planned meals this generated line is for, earliest first. */
   meals: { id: number; date: string; mealType: MealType; title: string; recipeId: number | null }[];
+  /** Generated only to get back to the product's minimum: no planned meal goes short of it. */
+  restockOnly: boolean;
   /** Fruit and vegetables only: in season where the household lives, or not. */
   season: 'in' | 'out' | null;
   seasonAlternatives: { id: string; en: string; fr: string }[];
+}
+
+/** What rebuilding the shopping list answers, besides the list itself. */
+export interface GeneratedShopping {
+  items: ShoppingItem[];
+  /** Missing before the shopping day: buying cannot help. */
+  notCoverable: { mealId: number; meal: string; date: string; productId: number; ingredient: string; missing: number; unit: string }[];
+  expiryWarnings: { stockId: number; date: string; ingredient: string; expiresOn: string; usable: boolean }[];
 }
 
 export interface WasteRisk {
@@ -426,9 +440,11 @@ export interface PlanCost {
     id: number;
     costCents: number | null;
     unpricedIngredients: string[];
-    /** Null for free-text meals. Judged on this meal alone, other planned meals are not subtracted. */
+    /** Null for free-text meals. For upcoming meals, judged on what the earlier planned meals leave in stock. */
     canCook: boolean | null;
     missing: string[];
+    /** Ingredients that will be past their date by then. */
+    expiring: string[];
     missingEquipment: string[];
   }[];
 }
@@ -552,8 +568,12 @@ export interface WeekPlan {
 }
 
 export type Capability = 'yes' | 'no' | 'unknown';
+export type AiProvider = 'server' | 'gemini';
 export interface AiStatus {
   enabled: boolean;
+  serverConfigured?: boolean;
+  provider?: AiProvider | null;
+  hasApiKey?: boolean;
   reachable: boolean;
   textModel: string | null;
   visionModel: string | null;
@@ -570,6 +590,125 @@ export interface AiTest {
   json: boolean;
   vision: 'skipped' | 'ok' | 'failed';
 }
+
+export type AiAction =
+  | {
+      type: 'shopping.add';
+      label: string;
+      items: { name: string; quantity?: number | null; unit?: string; nonFood?: boolean }[];
+    }
+  | {
+      type: 'shopping.remove';
+      label: string;
+      id?: number;
+      name?: string;
+    }
+  | {
+      type: 'shopping.generate';
+      label: string;
+      from: string;
+      to: string;
+      includeLowStock?: boolean;
+    }
+  | {
+      type: 'stock.add';
+      label: string;
+      items: {
+        name: string;
+        quantity?: number;
+        unit?: string;
+        location?: Location;
+        expiresOn?: string | null;
+        opened?: boolean;
+        openedOn?: string;
+      }[];
+    }
+  | {
+      type: 'stock.consume';
+      label: string;
+      name: string;
+      quantity: number;
+      unit?: string;
+    }
+  | {
+      type: 'stock.open';
+      label: string;
+      id?: number;
+      name?: string;
+      remaining?: number;
+      shelfLifeDays?: number;
+      openedOn?: string;
+    }
+  | {
+      type: 'stock.update';
+      label: string;
+      id?: number;
+      name?: string;
+      quantity?: number;
+      location?: Location;
+      expiresOn?: string | null;
+      openedOn?: string;
+      note?: string | null;
+    }
+  | {
+      type: 'stock.freeze';
+      label: string;
+      id?: number;
+      name?: string;
+      action: 'freeze' | 'thaw';
+      quantity?: number;
+    }
+  | {
+      type: 'stock.discard';
+      label: string;
+      id?: number;
+      name?: string;
+      quantity?: number;
+      reason?: 'expired' | 'spoiled' | 'leftover' | 'other';
+    }
+  | {
+      type: 'plan.add';
+      label: string;
+      date: string;
+      mealType: MealType;
+      recipeId?: number | null;
+      title?: string | null;
+      servings?: number;
+      replace?: boolean;
+    }
+  | {
+      type: 'plan.update';
+      label: string;
+      id: number;
+      date?: string;
+      mealType?: MealType;
+      servings?: number;
+    }
+  | {
+      type: 'plan.remove';
+      label: string;
+      id: number;
+    }
+  | {
+      type: 'plan.cook';
+      label: string;
+      id: number;
+    }
+  | {
+      type: 'recipe.create';
+      label: string;
+      name: string;
+      description?: string | null;
+      servings?: number;
+      prepMinutes?: number;
+      cookMinutes?: number;
+      tags?: string[];
+      ingredients: { name: string; quantity?: number; unit?: string; toTaste?: boolean }[];
+      steps?: { text: string; durationMinutes?: number; temperatureC?: number; appliance?: string }[];
+      plan?: { date: string; mealType: MealType; servings?: number; replace?: boolean } | null;
+      /** The other days the same new dish is planned on. */
+      morePlans?: { date: string; mealType: MealType; servings?: number; replace?: boolean }[];
+    };
 
 export interface StarterProduct {
   key: string;

@@ -21,11 +21,22 @@ const models = [
 ];
 
 describe('AiCard', () => {
-  it('shows nothing when the server has no AI configured', async () => {
-    const { calls } = mockApi({ 'GET /ai/status': { status: 200, body: { ...on, enabled: false, reachable: false, text: false } } });
-    const { container } = renderApp(<AiCard user={owner} />);
+  it('shows nothing to a member when AI is off, and lets the owner configure a Gemini API key', async () => {
+    const offStatus = { ...on, enabled: false, serverConfigured: false, provider: null, hasApiKey: false, reachable: false, text: false };
+    const { calls } = mockApi({
+      'GET /ai/status': { status: 200, body: offStatus },
+      'PUT /ai/config': { status: 200, body: { ...on, provider: 'gemini', hasApiKey: true } },
+    });
+    const { container, unmount } = renderApp(<AiCard user={member} />);
     await waitFor(() => expect(calls).toHaveLength(1));
     expect(container).toBeEmptyDOMElement();
+    unmount();
+
+    renderApp(<AiCard user={owner} />);
+    const input = await screen.findByLabelText('Gemini API key');
+    await userEvent.type(input, 'AIzaTestKey123');
+    await userEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    await waitFor(() => expect(calls.find((c) => c.path === '/ai/config')?.body).toEqual({ provider: 'gemini', apiKey: 'AIzaTestKey123' }));
   });
 
   it('lets the owner pick a model from the listed ones and sends it', async () => {

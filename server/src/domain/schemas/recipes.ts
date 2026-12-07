@@ -1,6 +1,7 @@
 import { z } from 'zod';
+import { MEAL_TYPES } from '../../db/schema.js';
 import { equipmentList } from './equipment.js';
-import { bool, id, num, productName, unit } from './shared.js';
+import { bool, id, isoDate, num, productName, unit } from './shared.js';
 
 const ingredient = z.object({
   name: productName,
@@ -69,6 +70,15 @@ export const recipeList = z.object({
 export const recipeAvailability = z.object({
   id,
   servings: num().int().positive().optional().describe('Defaults to the recipe servings'),
+});
+
+/** Availability on a given day, once the meals planned before it are served. Without `date`: the stock as it is. */
+export const datedAvailability = recipeAvailability.extend({
+  date: isoDate.optional().describe('Day the recipe would be cooked: the meals planned on earlier days take their ingredients first'),
+  mealType: z
+    .enum(MEAL_TYPES)
+    .optional()
+    .describe('With date: the slot it is for, so that earlier meals of the same day are served first too'),
 });
 
 export const suggestRecipes = z.object({

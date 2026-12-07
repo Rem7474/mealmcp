@@ -4,7 +4,7 @@ import { sessionOnly } from '../auth/http.js';
 import { createRateLimiter } from '../auth/rateLimit.js';
 import type { Db } from '../db/index.js';
 import { ForbiddenError, ValidationError } from '../domain/errors.js';
-import { aiChat, aiWeekPlanStart, purchaseText } from '../domain/schemas.js';
+import { aiAction, aiChat, aiWeekPlanStart, purchaseText } from '../domain/schemas.js';
 import type { Hub } from '../realtime.js';
 import { createAiService } from '../services/ai.js';
 import { createAiChat } from '../services/aiChat.js';
@@ -23,6 +23,9 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
   // Listing models and testing hit the model server: keep one household from hammering it.
   const limit = createRateLimiter(20, 60_000, 'Too many requests to the AI server, try again in a minute');
 
+  // Applying a card never calls the model, and one answer can hold eight of them: they have their own allowance.
+  const applyLimit = createRateLimiter(60, 60_000, 'Too many actions, try again in a minute');
+
   r.get('/ai/status', sessionOnly, async (req, res) => void res.json(await ai(req.user!.householdId).status()));
 
   r.get('/ai/models', sessionOnly, async (req, res) => {
@@ -40,16 +43,31 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
     res.json(await ai(req.user!.householdId).choose(req.body));
   });
 
+  r.put('/ai/config', sessionOnly, async (req, res) => {
+    if (req.user!.role !== 'owner') throw new ForbiddenError('Only the household owner can change the AI provider');
+    limit.hit(`models:${req.user!.householdId}`);
+    res.json(await ai(req.user!.householdId).configure(req.body));
+  });
+
   r.post('/ai/test', sessionOnly, async (req, res) => {
     limit.hit(`test:${req.user!.householdId}`);
     res.json(await ai(req.user!.householdId).test(req.log));
   });
 
-  // A conversation about the household's own data. Read only: it answers in text and writes nothing; nothing is kept.
+  // A conversation about the household's own data. Proposes 1-tap actions but never writes directly.
   r.post('/ai/chat', sessionOnly, async (req, res) => {
     const { householdId } = req.user!;
     limit.hit(`ai:${householdId}`);
-    res.json(await createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).reply(aiChat.parse(req.body)));
+    res.json(await createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).reply(aiChat.parse(req.body), req.log));
+  });
+
+  // Executes a single Action Card explicitly confirmed by the user in the assistant chat.
+  r.post('/ai/actions/execute', sessionOnly, (req, res) => {
+    const { householdId } = req.user!;
+    applyLimit.hit(`apply:${householdId}`);
+    const out = createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).executeAction(aiAction.parse(req.body));
+    hub?.publish(householdId);
+    res.json(out);
   });
 
   // The same review screen as the typed list, with the model reading the sentences.
