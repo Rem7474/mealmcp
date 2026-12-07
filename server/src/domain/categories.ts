@@ -1,3 +1,5 @@
+import { expandLigatures } from './names.js';
+
 /** Store aisles a product can be filed under. Free text is still allowed; these are the ones the UI knows. */
 export const CATEGORIES = [
   'produce',
@@ -23,8 +25,7 @@ export type NonFoodCategory = (typeof NON_FOOD_CATEGORIES)[number];
 const NON_FOOD_SET = new Set<string>(NON_FOOD_CATEGORIES);
 
 const normalize = (s: string) =>
-  s
-    .toLowerCase()
+  expandLigatures(s.toLowerCase())
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
