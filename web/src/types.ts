@@ -360,9 +360,19 @@ export interface ShoppingItem {
   pricePer: ShownPrice;
   /** Planned meals this generated line is for, earliest first. */
   meals: { id: number; date: string; mealType: MealType; title: string; recipeId: number | null }[];
+  /** Generated only to get back to the product's minimum: no planned meal goes short of it. */
+  restockOnly: boolean;
   /** Fruit and vegetables only: in season where the household lives, or not. */
   season: 'in' | 'out' | null;
   seasonAlternatives: { id: string; en: string; fr: string }[];
+}
+
+/** What rebuilding the shopping list answers, besides the list itself. */
+export interface GeneratedShopping {
+  items: ShoppingItem[];
+  /** Missing before the shopping day: buying cannot help. */
+  notCoverable: { mealId: number; meal: string; date: string; productId: number; ingredient: string; missing: number; unit: string }[];
+  expiryWarnings: { stockId: number; date: string; ingredient: string; expiresOn: string; usable: boolean }[];
 }
 
 export interface WasteRisk {
@@ -430,9 +440,11 @@ export interface PlanCost {
     id: number;
     costCents: number | null;
     unpricedIngredients: string[];
-    /** Null for free-text meals. Judged on this meal alone, other planned meals are not subtracted. */
+    /** Null for free-text meals. For upcoming meals, judged on what the earlier planned meals leave in stock. */
     canCook: boolean | null;
     missing: string[];
+    /** Ingredients that will be past their date by then. */
+    expiring: string[];
     missingEquipment: string[];
   }[];
 }

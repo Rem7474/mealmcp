@@ -465,12 +465,18 @@ function MealCard({
         </div>
       ) : (
         <>
-          {insight?.canCook === false && (
+          {insight && insight.canCook === false && missing > 0 && (
             <div className="flex items-center gap-1 text-xs text-warn" title={insight.missing.join(', ')}>
               <WarningCircle size={13} />
               {t('plan.missing', { n: missing })}
             </div>
           )}
+          {insight?.expiring?.length ? (
+            <div className="flex items-center gap-1 text-xs text-warn">
+              <WarningCircle size={13} />
+              {t('plan.expiring', { names: insight.expiring.join(', ') })}
+            </div>
+          ) : null}
           {insight?.canCook === true && missingEquipment.length === 0 && (
             <div className="flex items-center gap-1 text-xs text-herb">
               <Check size={13} />

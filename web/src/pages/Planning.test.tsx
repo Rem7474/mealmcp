@@ -13,14 +13,14 @@ beforeEach(() => {
   } catch {}
 });
 
-function scriptWeek(meals: unknown[]) {
+function scriptWeek(meals: unknown[], insights: unknown[] = []) {
   const from = weekStart(today());
   const to = addDays(from, 6);
   const range = `from=${from}&to=${to}`;
   return mockApi({
     [`GET /plan?${range}`]: { status: 200, body: meals },
     [`GET /plan/slots?${range}`]: { status: 200, body: [] },
-    [`GET /budget/plan-cost?${range}`]: { status: 200, body: { totalCents: 0, incompleteMeals: 0, meals: [] } },
+    [`GET /budget/plan-cost?${range}`]: { status: 200, body: { totalCents: 0, incompleteMeals: 0, meals: insights } },
     'GET /settings': { status: 200, body: {} },
     'GET /recipes/suggest?withinDays=5&limit=3': { status: 200, body: { expiring: [], suggestions: [] } },
     'GET /budget/status': { status: 200, body: { budgetCents: null } },
@@ -29,6 +29,15 @@ function scriptWeek(meals: unknown[]) {
 }
 
 describe('Planning', () => {
+  it('says when an ingredient will be past its date, without counting it as missing', async () => {
+    const meal = { id: 1, date: today(), mealType: 'lunch', recipeId: 10, recipeName: 'Skyr bowl', title: null, servings: 1 };
+    const insight = { id: 1, costCents: null, unpricedIngredients: [], missingEquipment: [] };
+    scriptWeek([{ ...meal, cooked: false }], [{ ...insight, canCook: false, missing: [], expiring: ['Skyr'] }]);
+    renderApp(<Planning />);
+    expect((await screen.findAllByText('Past its date by then: Skyr')).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/missing/)).toBeNull();
+  });
+
   it('shows a free-text meal in full instead of truncating its title', async () => {
     scriptWeek([
       {

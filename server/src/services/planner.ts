@@ -6,6 +6,7 @@ import { addDays, daysBetween, today } from '../domain/dates.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
 import type { mealHistory, planAdd, planList } from '../domain/schemas.js';
 import { round } from '../domain/units.js';
+import type { ProjectionService } from './projection.js';
 import type { RecipeService } from './recipes.js';
 import type { SettingsService } from './settings.js';
 import type { StockService } from './stock.js';
@@ -15,7 +16,14 @@ const weekdayOf = (isoDate: string) => {
   return new Date(y, m - 1, d).getDay(); // 0 = Sunday
 };
 
-export function createPlannerService(db: Db, hid: number, recipeService: RecipeService, stock: StockService, settings: SettingsService) {
+export function createPlannerService(
+  db: Db,
+  hid: number,
+  recipeService: RecipeService,
+  stock: StockService,
+  settings: SettingsService,
+  projection: ProjectionService,
+) {
   const mine = eq(mealPlan.householdId, hid);
   const view = () =>
     db
@@ -31,6 +39,33 @@ export function createPlannerService(db: Db, hid: number, recipeService: RecipeS
       })
       .from(mealPlan)
       .leftJoin(recipes, eq(recipes.id, mealPlan.recipeId));
+
+  /** Writes one meal. The stock warnings are worked out once everything asked for is in the plan. */
+  const insert = (input: z.input<typeof planAdd>) => {
+    const title = input.title?.trim() || null;
+    if (!input.recipeId && !title) throw new ValidationError('Provide either recipeId or title');
+    const recipe = input.recipeId ? recipeService.get(input.recipeId) : null;
+    const row = db
+      .insert(mealPlan)
+      .values({
+        householdId: hid,
+        date: input.date,
+        mealType: input.mealType,
+        recipeId: recipe?.id ?? null,
+        title,
+        // Explicit servings win, then the household's usual number of eaters, then the recipe's own.
+        servings: input.servings ?? settings.get().defaultServings ?? recipe?.servings ?? 4,
+      })
+      .returning()
+      .get();
+    return { id: row.id, dietConflicts: recipe?.dietConflicts ?? [] };
+  };
+
+  /** Not blocking: the household may know better, but the assistant should say so. */
+  const planned = (added: ReturnType<typeof insert>[]) => {
+    const impact = projection.impact(added.map((a) => a.id));
+    return added.map(({ id, dietConflicts }) => ({ ...svc.get(id), dietConflicts, ...impact.get(id)! }));
+  };
 
   const svc = {
     list({ from, to }: z.infer<typeof planList>) {
@@ -53,29 +88,12 @@ export function createPlannerService(db: Db, hid: number, recipeService: RecipeS
     },
 
     add(input: z.input<typeof planAdd>) {
-      const title = input.title?.trim() || null;
-      if (!input.recipeId && !title) throw new ValidationError('Provide either recipeId or title');
-      const recipe = input.recipeId ? recipeService.get(input.recipeId) : null;
-      const row = db
-        .insert(mealPlan)
-        .values({
-          householdId: hid,
-          date: input.date,
-          mealType: input.mealType,
-          recipeId: recipe?.id ?? null,
-          title,
-          // Explicit servings win, then the household's usual number of eaters, then the recipe's own.
-          servings: input.servings ?? settings.get().defaultServings ?? recipe?.servings ?? 4,
-        })
-        .returning()
-        .get();
-      // Not blocking: the household may know better, but the assistant should say so.
-      return { ...svc.get(row.id), dietConflicts: recipe?.dietConflicts ?? [] };
+      return planned([insert(input)])[0]!;
     },
 
     /** Plans several meals in one go (all or nothing). */
     addMany(meals: z.input<typeof planAdd>[]) {
-      return db.transaction(() => meals.map((m) => svc.add(m)));
+      return planned(db.transaction(() => meals.map(insert)));
     },
 
     remove(id: number) {
