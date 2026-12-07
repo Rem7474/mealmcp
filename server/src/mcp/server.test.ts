@@ -3,6 +3,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createDb } from '../db/index.js';
 import { households } from '../db/schema.js';
+import { addDays, today } from '../domain/dates.js';
 import { createServices, type Services } from '../services/index.js';
 import { createMcpServer } from './server.js';
 
@@ -36,6 +37,18 @@ describe('MCP tools', () => {
   it('advertises closed input schemas', async () => {
     const { tools } = await client.listTools();
     expect(tools.find((t) => t.name === 'update_recipe')?.inputSchema.additionalProperties).toBe(false);
+  });
+
+  it('warns about stock over time: planning, dated availability and the shopping list', async () => {
+    svc.stock.add({ name: 'Skyr', quantity: 100, unit: 'g' });
+    const { id } = svc.recipes.create({ name: 'Bowl', servings: 1, ingredients: [{ name: 'Skyr', quantity: 150, unit: 'g' }] });
+    const date = addDays(today(), 2);
+    const planned = JSON.parse((await call('plan_meal', { date, mealType: 'breakfast', recipeId: id, servings: 1 })).text);
+    expect(planned.stockShortfalls).toMatchObject([{ ingredient: 'Skyr', missing: 50, date }]);
+    const later = { id, date: addDays(date, 1) };
+    expect(JSON.parse((await call('check_recipe_availability', later)).text).ingredients).toMatchObject([{ inStock: 0, missing: 150 }]);
+    const list = JSON.parse((await call('generate_shopping_list', { from: today(), to: date, shoppingDate: addDays(date, 1) })).text);
+    expect(list).toMatchObject({ items: [], notCoverable: [{ missing: 50 }] });
   });
 
   it('says when a recipe has no steps', async () => {

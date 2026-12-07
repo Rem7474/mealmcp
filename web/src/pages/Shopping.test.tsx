@@ -35,6 +35,7 @@ const item = (id: number, name: string, extra: Partial<ShoppingItem> = {}): Shop
   storeIn: 'pantry',
   pricePer: null,
   meals: [],
+  restockOnly: false,
   season: null,
   seasonAlternatives: [],
   ...extra,
@@ -265,6 +266,29 @@ describe('Shopping list', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Include low-stock products' }));
     await userEvent.click(screen.getAllByRole('button', { name: 'Generate' }).at(-1)!);
     await waitFor(() => expect(calls.find((c) => c.path === '/shopping/generate')?.body).toMatchObject({ includeLowStock: false }));
+  });
+
+  it('says what shopping cannot solve before closing the generate sheet', async () => {
+    const short = { mealId: 1, meal: 'Mash', date: '2026-11-02', productId: 1, ingredient: 'Sweet potato', missing: 50, unit: 'g' };
+    const { calls } = shoppingApi([], {
+      'POST /shopping/generate': { status: 200, body: { items: [], notCoverable: [short], expiryWarnings: [] } },
+    });
+    renderApp(<Shopping />);
+    await screen.findByText('The list is empty.');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await userEvent.type(screen.getByLabelText('Shopping day (optional)'), '2026-11-02');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Generate' }).at(-1)!);
+    expect(await screen.findByText('Missing before you can shop')).toBeInTheDocument();
+    expect(screen.getByText(/Mash: Sweet potato/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/shopping/generate')?.body).toMatchObject({ shoppingDate: '2026-11-02' });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+    expect(screen.queryByText('Missing before you can shop')).toBeNull();
+  });
+
+  it('labels the lines that are only there to restock', async () => {
+    shoppingApi([item(1, 'Rice', { source: 'plan', restockOnly: true })]);
+    renderApp(<Shopping />);
+    expect((await screen.findAllByText('Restock')).length).toBeGreaterThan(0);
   });
 
   it('shows the budget left once the list is bought', async () => {

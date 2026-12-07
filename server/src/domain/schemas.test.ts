@@ -17,6 +17,7 @@ describe('schemas barrel', () => {
         'catalogCode',
         'catalogLookup',
         'catalogSearch',
+        'datedAvailability',
         'equipmentAdd',
         'equipmentUpdate',
         'expenseList',

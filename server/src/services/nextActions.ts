@@ -2,6 +2,7 @@ import type { ActionCard } from '../domain/actionCard.js';
 import { addDays, today } from '../domain/dates.js';
 import type { BudgetService } from './budget.js';
 import type { PlannerService } from './planner.js';
+import type { ProjectionService } from './projection.js';
 import type { RecipeService } from './recipes.js';
 import type { ShoppingService } from './shopping.js';
 import type { StockService } from './stock.js';
@@ -30,6 +31,7 @@ export function createNextActionsService(
   planner: PlannerService,
   shopping: ShoppingService,
   budget: BudgetService,
+  projection: ProjectionService,
 ) {
   return {
     get() {
@@ -50,6 +52,14 @@ export function createNextActionsService(
       const cards: ActionCard[] = [];
       const alerts = stock.alerts(3);
 
+      // Which planned meals of the week go short once the earlier ones have had their share.
+      const short = new Set(
+        projection
+          .project({ from: now, to: week })
+          .meals.filter((m) => m.ingredients.some((i) => i.missing > 0))
+          .map((m) => m.mealId),
+      );
+
       // Planned for today and not cooked yet.
       const tonight = planner.list({ from: now, to: now }).filter((m) => !m.cooked);
       if (tonight.length)
@@ -61,7 +71,7 @@ export function createNextActionsService(
             name: m.recipeName ?? m.title ?? '',
             mealType: m.mealType,
             recipeId: m.recipeId,
-            canCook: m.recipeId ? recipes.availability({ id: m.recipeId, servings: m.servings }).canCook : null,
+            canCook: m.recipeId ? !short.has(m.id) : null,
           })),
         });
 
@@ -98,10 +108,7 @@ export function createNextActionsService(
 
       // Meals are planned, nothing is on the list, and something is missing for them: the list is the next step.
       if (list.length === 0) {
-        const short = planner
-          .list({ from: now, to: week })
-          .filter((m) => !m.cooked && m.recipeId !== null && !recipes.availability({ id: m.recipeId, servings: m.servings }).canCook);
-        if (short.length) cards.push({ id: 'shopping-generate', target: 'planning', meals: short.length });
+        if (short.size) cards.push({ id: 'shopping-generate', target: 'planning', meals: short.size });
       }
       if (toBuy) cards.push({ id: 'shopping-open', target: 'shopping', count: toBuy });
 
