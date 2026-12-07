@@ -32,6 +32,12 @@ const product: Product = {
 };
 
 describe('ProductSheet', () => {
+  it('says when the pack size was set by hand', () => {
+    mockApi({});
+    renderApp(<ProductSheet product={{ ...product, buyPackSize: 400, buyPackUnit: 'g', buyPackSource: 'manual' }} onClose={() => {}} />);
+    expect(screen.getByText(/Set by hand: purchases keep it/)).toBeInTheDocument();
+  });
+
   it('saves unified product settings and allows setting a first price on an unpriced product', async () => {
     const { calls } = mockApi({
       'GET /auth/me': {
@@ -155,7 +161,7 @@ describe('ProductSheet', () => {
             genericName: null,
             brand: 'Bonduelle',
             brands: 'Bonduelle',
-            packSize: { size: 400, unit: 'g', count: 1 },
+            packSize: { size: 400, unit: 'g', count: 3 },
             per100: { kcal: 120, protein: 7 },
           },
           suggestions: [],
@@ -171,6 +177,7 @@ describe('ProductSheet', () => {
 
     expect(await screen.findByText('Pois chiches bio · Bonduelle')).toBeInTheDocument();
     expect(screen.getByLabelText('Brand')).toHaveValue('Bonduelle');
+    expect(screen.getByLabelText('Usual pack size')).toHaveValue('1200'); // three of 400 g, sold together
     await userEvent.click(screen.getByRole('button', { name: 'Use name “Pois chiches bio”' }));
     expect(screen.getByLabelText('Name')).toHaveValue('Pois chiches bio');
     await userEvent.click(screen.getByRole('button', { name: 'Save nutrition' }));

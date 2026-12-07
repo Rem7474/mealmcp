@@ -62,6 +62,58 @@ describe('buying format', () => {
   });
 });
 
+describe('keeping the format right', () => {
+  const formatOf = (name: string) => {
+    const p = svc.products.findByName(name)!;
+    return { size: p.buyPackSize, unit: p.buyPackUnit, source: p.buyPackSource };
+  };
+
+  it('does not take several packs for a bigger one after completing the shopping', () => {
+    svc.purchase.apply({ lines: [{ name: 'Skyr', quantity: 450, unit: 'g' }] });
+    svc.stock.consume({ name: 'Skyr', quantity: 450 });
+    plan('Skyr', 500, 'g');
+    const [line] = svc.shopping.generateFromPlan(range());
+    expect(line).toMatchObject({ quantity: 900, packs: 2 });
+    svc.shopping.setChecked(line.id, true);
+    svc.shopping.completePurchase(undefined);
+    expect(formatOf('Skyr')).toMatchObject({ size: 450, unit: 'g' });
+  });
+
+  it('does not take several packs for a bigger one on a typed purchase', () => {
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 125, unit: 'g' }] });
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 250, unit: 'g' }] });
+    expect(formatOf('Beurre')).toMatchObject({ size: 125, unit: 'g' });
+  });
+
+  it('still follows a purchase that is not a whole number of the known packs', () => {
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 250, unit: 'g' }] });
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 125, unit: 'g' }] });
+    expect(formatOf('Beurre')).toMatchObject({ size: 125, source: 'learned' });
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 200, unit: 'g' }] });
+    expect(formatOf('Beurre')).toMatchObject({ size: 200, source: 'learned' });
+  });
+
+  it('never writes a format on the product of another household', () => {
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 125, unit: 'g' }] });
+    const { id } = svc.products.findByName('Beurre')!;
+    const other = createServices(db, db.insert(households).values({ name: 'Other', createdAt: Date.now() }).returning().get().id);
+    expect(() => other.products.learnFormat(id, 200, 'g')).toThrow(/not found/i);
+    expect(() => other.products.fillFormat(id, 200, 'g')).toThrow(/not found/i);
+    expect(formatOf('Beurre')).toEqual({ size: 125, unit: 'g', source: 'learned' });
+  });
+
+  it('never replaces a format set by hand, until it is cleared', () => {
+    const { id } = svc.products.findOrCreate('Beurre', 'g');
+    svc.products.update({ id, buyPack: { size: 250, unit: 'g' } });
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 125, unit: 'g' }] });
+    expect(formatOf('Beurre')).toEqual({ size: 250, unit: 'g', source: 'manual' });
+    svc.products.update({ id, buyPack: null });
+    expect(formatOf('Beurre')).toEqual({ size: null, unit: null, source: null });
+    svc.purchase.apply({ lines: [{ name: 'Beurre', quantity: 125, unit: 'g' }] });
+    expect(formatOf('Beurre')).toEqual({ size: 125, unit: 'g', source: 'learned' });
+  });
+});
+
 describe('putting away what was bought', () => {
   it('sends each line to its own place, guessed from the aisle and then learned', () => {
     svc.shopping.add({ name: 'Lait', quantity: 1, unit: 'l' });

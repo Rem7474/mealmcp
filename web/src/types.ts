@@ -157,6 +157,8 @@ export interface Product {
   /** How it is usually bought (one pack holds this much). */
   buyPackSize?: number | null;
   buyPackUnit?: string | null;
+  /** Where that format comes from; one set by hand is kept over later purchases. */
+  buyPackSource?: 'manual' | 'learned' | 'catalog' | null;
   /** Bought loose: the shopping list is never rounded up to a pack. */
   buyLoose?: boolean;
   /** Where it is put away when bought; null: a guess from its aisle. */
