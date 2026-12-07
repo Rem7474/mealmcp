@@ -23,6 +23,9 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
   // Listing models and testing hit the model server: keep one household from hammering it.
   const limit = createRateLimiter(20, 60_000, 'Too many requests to the AI server, try again in a minute');
 
+  // Applying a card never calls the model, and one answer can hold eight of them: they have their own allowance.
+  const applyLimit = createRateLimiter(60, 60_000, 'Too many actions, try again in a minute');
+
   r.get('/ai/status', sessionOnly, async (req, res) => void res.json(await ai(req.user!.householdId).status()));
 
   r.get('/ai/models', sessionOnly, async (req, res) => {
@@ -61,7 +64,7 @@ export function createAiRoutes(db: Db, llm: LlmClient, hub?: Hub) {
   // Executes a single Action Card explicitly confirmed by the user in the assistant chat.
   r.post('/ai/actions/execute', sessionOnly, (req, res) => {
     const { householdId } = req.user!;
-    limit.hit(`ai:${householdId}`);
+    applyLimit.hit(`apply:${householdId}`);
     const out = createAiChat(llm, ai(householdId), createServices(db, householdId), householdId).executeAction(aiAction.parse(req.body));
     hub?.publish(householdId);
     res.json(out);

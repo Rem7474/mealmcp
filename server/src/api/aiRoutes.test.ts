@@ -184,6 +184,18 @@ describe('AI routes', () => {
     for (let i = 0; i < 25; i++) last = (await b.call('/api/ai/models')).status;
     expect(last).toBe(429);
   });
+
+  it('counts applied actions apart from the questions, with their own limit', async () => {
+    const b = await signUp();
+    const action = { type: 'shopping.add', label: 'Add milk', items: [{ name: 'Milk' }] };
+    const apply = async () => (await b.call('/api/ai/actions/execute', { json: action })).status;
+    const codes: number[] = [];
+    for (let i = 0; i < 61; i++) codes.push(await apply());
+    expect(codes.slice(0, 60)).not.toContain(429);
+    expect(codes[60]).toBe(429);
+    // The questions still have their whole allowance (an empty body is refused for itself, not for the rate).
+    expect((await b.call('/api/ai/chat', { json: {} })).status).toBe(400);
+  });
 });
 
 describe('plan the week with AI', () => {

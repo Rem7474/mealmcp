@@ -105,6 +105,7 @@ const SERVER_ERRORS: [match: string, key: MessageKey][] = [
   ['Not signed in', 'err.notSignedIn'],
   ['Authentication required', 'err.notSignedIn'],
   ['This email address is already in use', 'err.emailTaken'],
+  ['No recipe matches this meal', 'err.noRecipeForMeal'],
 ];
 
 export function localizeError(t: I18n['t'], message: string): string {

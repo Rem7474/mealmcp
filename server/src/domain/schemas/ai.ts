@@ -55,6 +55,14 @@ const recipeStepInput = z.union([
   }),
 ]);
 
+/** A slot a recipe being created is planned on. */
+const recipePlan = z.object({
+  date: isoDate,
+  mealType: z.enum(MEAL_TYPES),
+  servings: optionalIntPositive(100),
+  replace: z.boolean().optional(),
+});
+
 export const aiAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('shopping.add'),
@@ -194,15 +202,9 @@ export const aiAction = z.discriminatedUnion('type', [
       .min(1)
       .max(50),
     steps: z.array(recipeStepInput).max(50).optional(),
-    plan: z
-      .object({
-        date: isoDate,
-        mealType: z.enum(MEAL_TYPES),
-        servings: optionalIntPositive(100),
-        replace: z.boolean().optional(),
-      })
-      .nullable()
-      .optional(),
+    plan: recipePlan.nullable().optional(),
+    /** The other days the same new dish is planned on, so that one tap creates the recipe and plans them all. */
+    morePlans: z.array(recipePlan).max(12).optional(),
   }),
 ]);
 
