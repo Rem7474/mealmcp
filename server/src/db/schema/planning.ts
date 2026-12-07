@@ -58,6 +58,8 @@ export const shoppingItems = sqliteTable(
     priceCents: integer('price_cents'),
     /** What the planned meals need, in `unit`, when `quantity` was rounded up to whole packs; the difference is the surplus. */
     neededQuantity: real('needed_quantity'),
+    /** The typical pack size, in `unit`, used because the product has no format of its own; null otherwise. */
+    estimatedPackSize: real('estimated_pack_size'),
     /** Where the person said to put it away when checking it (null: the product's usual place). */
     location: text('location', { enum: LOCATIONS }),
   },

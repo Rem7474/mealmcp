@@ -157,6 +157,8 @@ export interface Product {
   /** How it is usually bought (one pack holds this much). */
   buyPackSize?: number | null;
   buyPackUnit?: string | null;
+  /** Where that format comes from; one set by hand is kept over later purchases. */
+  buyPackSource?: 'manual' | 'learned' | 'catalog' | null;
   /** Bought loose: the shopping list is never rounded up to a pack. */
   buyLoose?: boolean;
   /** Where it is put away when bought; null: a guess from its aisle. */
@@ -348,6 +350,8 @@ export interface ShoppingItem {
   /** Size of one pack in `unit` and how many are on the line, when the product is bought in packs. */
   packSize: number | null;
   packs: number | null;
+  /** The pack size is a typical one, not one known for this household. */
+  packEstimated?: boolean;
   /** What is left over once the meals are served (`quantity` - `needed`). */
   surplus: number;
   /** Place chosen on the line (null: the usual one) and where it will go (null when not tracked in kitchen stock). */

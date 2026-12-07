@@ -18,9 +18,20 @@ import { locale, type MessageKey, useI18n, useT } from '../i18n';
 import type { BudgetStatus, CatalogLookup, GeneratedShopping, HouseholdSettings, Location, ShoppingItem, WasteRisk } from '../types';
 import { Badge, Button, Card, Empty, Field, Input, Select, Sheet, useWide } from '../ui';
 import { confirmation, deferDelete, usePendingKey } from '../undo';
+import { ProductSheet } from './ProductSheet';
 import { PurchaseFromText } from './PurchaseFromText';
 import { BarcodeField, canScan, cleanCode, isCode } from './Scan';
-import { AISLES, LocationSelect, ProductDatalist, parseQty, productListFor, UnitPrice, useCurrency, usePriceOverview } from './shared';
+import {
+  AISLES,
+  LocationSelect,
+  ProductDatalist,
+  parseQty,
+  productListFor,
+  UnitPrice,
+  useCurrency,
+  usePriceOverview,
+  useProducts,
+} from './shared';
 
 type GroupBy = NonNullable<HouseholdSettings['shoppingGroupBy']>;
 type Group = { key: string; title: string | null; items: ShoppingItem[] };
@@ -71,6 +82,10 @@ export function Shopping() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [filter, setFilter] = useState<'all' | 'food' | 'nonFood'>('all');
   const [editingQty, setEditingQty] = useState<number | null>(null);
+  // The product whose estimated pack size is being replaced by the real one, in its sheet.
+  const [sizing, setSizing] = useState<ShoppingItem | null>(null);
+  const { data: products = [] } = useProducts();
+  const sized = products.find((p) => p.id === sizing?.productId);
   const [typing, setTyping] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [generating, setGenerating] = useState(false);
@@ -128,6 +143,14 @@ export function Shopping() {
     <>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:gap-6">
         <ProductDatalist />
+        {sized && sizing?.packSize && (
+          <ProductSheet
+            key={sized.id}
+            product={sized}
+            estimate={{ size: sizing.packSize, unit: sizing.unit }}
+            onClose={() => setSizing(null)}
+          />
+        )}
         <div className="min-w-0 space-y-2 sm:space-y-4">
           <div className="flex flex-wrap items-center gap-1.5 sm:items-end sm:gap-2">
             <div className="mr-auto hidden sm:block">
@@ -406,6 +429,17 @@ export function Shopping() {
                                       surplus: formatQty(item.surplus, item.unit),
                                     })}
                                   </span>
+                                )}
+                                {item.packEstimated && !item.checked && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setSizing(item)}
+                                    aria-label={t('shopping.packEstimated.fix', { name: item.name })}
+                                    title={t('shopping.packEstimated.fix', { name: item.name })}
+                                    className="cursor-pointer"
+                                  >
+                                    <Badge>{t('shopping.packEstimated')}</Badge>
+                                  </button>
                                 )}
                                 {item.season === 'out' && !item.checked && (
                                   <span

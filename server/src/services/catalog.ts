@@ -227,6 +227,8 @@ export function createCatalogService(household: number, products: ProductService
           unit: hit?.packSize?.unit ?? null,
           label: hit?.name ?? null,
         });
+        // Shopping buys the pack as it is sold: six pots of 125 g are one 750 g format.
+        if (hit?.packSize) products.fillFormat(id, hit.packSize.size * hit.packSize.count, hit.packSize.unit);
         products.ensureAlias(id, hit?.name);
         products.ensureAlias(id, hit?.genericName);
         product = { id, name: target.name };
