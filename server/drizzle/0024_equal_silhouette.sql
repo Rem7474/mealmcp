@@ -1,0 +1,1 @@
+ALTER TABLE `shopping_items` ADD `estimated_pack_size` real;

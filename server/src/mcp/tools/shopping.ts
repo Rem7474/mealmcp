@@ -21,7 +21,7 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
   tool('remove_shopping_item', 'Remove an item from the shopping list.', s.idParam.shape, del, (a) => shopping.remove(a.id));
   tool(
     'generate_shopping_list',
-    'Rebuild the auto-generated part of the shopping list from the meal plan between two dates: ingredients needed by uncooked planned recipes minus current stock, plus restocking of products under their minimum. Manually added items are kept.',
+    'Rebuild the auto-generated part of the shopping list from the meal plan between two dates: ingredients needed by uncooked planned recipes minus current stock, plus restocking of products under their minimum. Quantities are rounded up to whole packs; a line with packEstimated=true used a typical pack size because the real one is unknown (set it with update_product buyPack). Manually added items are kept.',
     s.shoppingGenerate.shape,
     rw,
     (a) => shopping.generateFromPlan(a),

@@ -1,16 +1,17 @@
 import { and, eq, isNotNull, or } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
-import { type Location, productAliases, productBarcodes, products, stockItems } from '../db/schema.js';
+import { type Location, productAliases, productBarcodes, products, shoppingItems, stockItems } from '../db/schema.js';
 import { normalizeGtin } from '../domain/barcode.js';
-import { FORMAT_UNITS, guessLocation } from '../domain/buyFormat.js';
+import { FORMAT_UNITS, guessLocation, roundToPacks } from '../domain/buyFormat.js';
 import { guessCategory, isFoodProduct, tracksStock } from '../domain/categories.js';
+import { convertQuantity } from '../domain/convert.js';
 import type { Allergen } from '../domain/diet.js';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
 import type { ProductNutrition } from '../domain/nutrition.js';
 import type { aliasAdd, productUpdate, productUpdateByRef } from '../domain/schemas.js';
 import { shownPrice } from '../domain/unitPrice.js';
-import { normalizeUnit } from '../domain/units.js';
+import { normalizeUnit, round } from '../domain/units.js';
 import { effectiveExpiry, printedDate, type ShelfLifeProduct } from './shelfLife.js';
 
 const key = (name: string) => name.trim().toLowerCase();
@@ -284,6 +285,7 @@ export function createProductService(db: Db, hid: number) {
         after.thawedShelfLifeDays !== before.thawedShelfLifeDays ||
         after.category !== before.category; // the category gives the default freezer durations
       if (clockChanged) svc.refreshStoredExpiries(before, after);
+      if (buyPack) svc.roundEstimatedLines(after, buyPack);
       return after;
     },
 
@@ -314,6 +316,31 @@ export function createProductService(db: Db, hid: number) {
         if (Math.round(packs) >= 1 && Math.abs(packs - Math.round(packs)) < 1e-6) return;
       }
       writeFormat(product, quantity, u, 'learned');
+    },
+
+    /** The real pack size is now known: shopping lines still waiting on a typical one are rounded to it. */
+    roundEstimatedLines(product: Parameters<typeof convertQuantity>[3] & { id: number }, pack: { size: number; unit: string }) {
+      const waiting = and(
+        eq(shoppingItems.householdId, hid),
+        eq(shoppingItems.productId, product.id),
+        eq(shoppingItems.checked, false),
+        isNotNull(shoppingItems.estimatedPackSize),
+      );
+      for (const line of db.select().from(shoppingItems).where(waiting).all()) {
+        const need = line.neededQuantity ?? line.quantity;
+        const inPackUnit = need === null ? null : convertQuantity(need, line.unit, pack.unit, product);
+        if (inPackUnit === null) continue;
+        const { quantity } = roundToPacks(inPackUnit, pack.size);
+        db.update(shoppingItems)
+          .set({
+            quantity,
+            unit: pack.unit,
+            neededQuantity: quantity > inPackUnit + 1e-9 ? round(inPackUnit) : null,
+            estimatedPackSize: null,
+          })
+          .where(and(eq(shoppingItems.householdId, hid), eq(shoppingItems.id, line.id)))
+          .run();
+      }
     },
 
     /** The pack the catalogue describes for a scanned code, only for a product that has no format yet. */

@@ -9,6 +9,7 @@ import { addDays, today } from '../domain/dates.js';
 import { NotFoundError } from '../domain/errors.js';
 import { costCents, toCents } from '../domain/pricing.js';
 import type { shoppingAdd, shoppingComplete, shoppingGenerate } from '../domain/schemas.js';
+import { typicalFormat } from '../domain/typicalFormats.js';
 import { shownPrice } from '../domain/unitPrice.js';
 import { normalizeUnit, round, toBase } from '../domain/units.js';
 import type { BudgetService } from './budget.js';
@@ -44,6 +45,7 @@ export function createShoppingService(
         source: shoppingItems.source,
         priceCents: shoppingItems.priceCents,
         neededQuantity: shoppingItems.neededQuantity,
+        estimatedPackSize: shoppingItems.estimatedPackSize,
         location: shoppingItems.location,
         defaultLocation: products.defaultLocation,
         buyPackSize: products.buyPackSize,
@@ -69,10 +71,11 @@ export function createShoppingService(
     buyLoose,
     defaultLocation,
     neededQuantity,
+    estimatedPackSize,
     ...row
   }: Row) => {
     // Bought in packs: how big one is, how many, and what is left over once the meals are served.
-    const packSize = !buyLoose && buyPackSize && buyPackUnit === row.unit ? buyPackSize : null;
+    const packSize = estimatedPackSize ?? (!buyLoose && buyPackSize && buyPackUnit === row.unit ? buyPackSize : null);
     const surplus =
       neededQuantity != null && row.quantity != null && row.quantity > neededQuantity ? round(row.quantity - neededQuantity) : 0;
     const cost = row.quantity != null ? costCents({ unitPrice, priceUnit, gramsPerPiece, gramsPerMl }, row.quantity, row.unit) : null;
@@ -88,6 +91,8 @@ export function createShoppingService(
       trackStock,
       needed: neededQuantity,
       packSize,
+      /** The pack size is a typical one, not one known for this household. */
+      packEstimated: estimatedPackSize !== null,
       packs: packSize && row.quantity != null ? round(row.quantity / packSize) : null,
       surplus,
       /** Where it will be put away (null when the product is not tracked in kitchen stock). */
@@ -200,12 +205,14 @@ export function createShoppingService(
 
     /** Checks or unchecks an item; `price` (major units, null to clear) is what the line cost; `quantity` updates the amount. */
     setChecked(id: number, checked: boolean, price?: number | null, quantity?: number, location?: Location | null) {
-      this.get(id);
+      const current = this.get(id);
       db.update(shoppingItems)
         .set({
           checked,
           ...(price !== undefined ? { priceCents: price === null ? null : toCents(price) } : {}),
           ...(quantity !== undefined ? { quantity } : {}),
+          // A corrected quantity is what was really bought, no longer a guess; the same one sent back changes nothing.
+          ...(quantity !== undefined && quantity !== current.quantity ? { estimatedPackSize: null } : {}),
           ...(location !== undefined ? { location } : {}),
         })
         .where(and(mine, eq(shoppingItems.id, id)))
@@ -292,13 +299,21 @@ export function createShoppingService(
             let unit = n.unit;
             let needed: number | null = null;
             // A product bought in packs (eggs by 6, skyr 450 g) is rounded up to whole packs; the rest is surplus.
-            if (!product.buyLoose && product.buyPackSize && product.buyPackUnit) {
-              const inPackUnit = convertQuantity(quantity, n.unit, product.buyPackUnit, product);
+            // Without a format of its own, a common product gets the typical one, marked as an estimate.
+            const own = product.buyPackSize && product.buyPackUnit ? { size: product.buyPackSize, unit: product.buyPackUnit } : null;
+            const guessable = !own && (product.category ?? guessCategory(product.name)) !== 'produce' && isFoodProduct(product);
+            const format = product.buyLoose
+              ? null
+              : (own ?? (guessable ? typicalFormat([product.name, ...product.aliases], n.unit) : null));
+            let estimatedPackSize: number | null = null;
+            if (format) {
+              const inPackUnit = convertQuantity(quantity, n.unit, format.unit, product);
               if (inPackUnit !== null) {
-                const rounded = roundToPacks(inPackUnit, product.buyPackSize).quantity;
+                const rounded = roundToPacks(inPackUnit, format.size).quantity;
                 if (rounded > inPackUnit + 1e-9) needed = round(inPackUnit);
                 quantity = rounded;
-                unit = product.buyPackUnit;
+                unit = format.unit;
+                if (!own) estimatedPackSize = format.size;
               }
             }
             const line = db
@@ -310,6 +325,7 @@ export function createShoppingService(
                 unit,
                 source: 'plan',
                 neededQuantity: needed,
+                estimatedPackSize,
                 priceCents: prices.get(stockKey(n.productId, unit)) ?? prices.get(k) ?? null,
               })
               .returning()
@@ -410,7 +426,8 @@ export function createShoppingService(
         let movedToStock = 0;
         let completedNonStock = 0;
         for (const item of bought) {
-          if (item.quantity != null) productService.learnFormat(item.productId, item.quantity, item.unit);
+          // An estimate bought as it stood says nothing about the real pack: learning it would turn a guess into a habit.
+          if (item.quantity != null && !item.packEstimated) productService.learnFormat(item.productId, item.quantity, item.unit);
           if (item.trackStock) {
             // Put away where asked for the whole trip, else where this line was sent, else the product's usual place.
             const where = location ?? item.storeIn ?? 'pantry';
