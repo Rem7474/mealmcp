@@ -63,7 +63,8 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         setCatalogHit(res.hit);
         if (res.hit.brand && !brand.trim()) setBrand(res.hit.brand);
         if (res.hit.packSize && !buyPackSize.trim() && !buyLoose) {
-          setBuyPackSize(String(res.hit.packSize.size));
+          // The pack as it is sold: six pots of 125 g are one 750 g format.
+          setBuyPackSize(String(res.hit.packSize.size * res.hit.packSize.count));
           setBuyPackUnit(res.hit.packSize.unit);
         }
       } else {
@@ -351,7 +352,7 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label={t('products.buyPack')}>
+            <Field label={t('products.buyPack')} hint={p.buyPackSource === 'manual' ? t('products.buyPackManual') : undefined}>
               <Input
                 inputMode="decimal"
                 disabled={buyLoose}

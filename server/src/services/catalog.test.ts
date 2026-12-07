@@ -58,6 +58,12 @@ describe('catalogue entries', () => {
     expect(toHit({ code: '1234567', product_name: 'Bread', quantity: '4 slices' })?.packSize).toBeNull();
   });
 
+  it('reads the size of a multipack from the numeric total, or from the text as size and count', () => {
+    const pots = { code: '1234567', product_name: 'Yogurt', quantity: '6 x 125 g' };
+    expect(toHit({ ...pots, product_quantity: 750, product_quantity_unit: 'g' })?.packSize).toEqual({ size: 750, unit: 'g', count: 1 });
+    expect(toHit(pots)?.packSize).toEqual({ size: 125, unit: 'g', count: 6 });
+  });
+
   it('skips entries without a name or a valid code', () => {
     expect(toHit({ code: '1234567' })).toBeNull();
     expect(toHit({ code: 'x', product_name: 'Rice' })).toBeNull();
@@ -207,6 +213,31 @@ describe('adding to the stock from a barcode', () => {
         .map((l) => l.quantity)
         .sort((a, b) => a - b),
     ).toEqual([100, 900]);
+  });
+
+  it('gives a product without a buying format the size of the pack as it is sold', async () => {
+    const pots = { code: '3017620422003', product_name: 'Yogurt', quantity: '6 x 125 g' };
+    const catalog = catalogFor(svc, hidOf(), fakeCatalogue({ [SPAGHETTI.code]: SPAGHETTI, [pots.code]: pots }).f);
+    await catalog.addStock({ barcode: SPAGHETTI.code, name: 'Pasta' });
+    await catalog.addStock({ barcode: pots.code, name: 'Yogurt' });
+    expect(svc.products.findByName('Pasta')).toMatchObject({ buyPackSize: 500, buyPackUnit: 'g', buyPackSource: 'catalog' });
+    expect(svc.products.findByName('Yogurt')).toMatchObject({ buyPackSize: 750, buyPackUnit: 'g' });
+  });
+
+  it('leaves alone a known format and the products that are never bought in packs', async () => {
+    const known = svc.products.findOrCreate('Pasta', 'g');
+    svc.products.update({ id: known.id, buyPack: { size: 1000, unit: 'g' } });
+    svc.products.update({ id: svc.products.findOrCreate('Loose', 'g').id, buyLoose: true });
+    svc.products.update({ id: svc.products.findOrCreate('Salt', 'g').id, staple: true });
+    svc.products.update({ id: svc.products.findOrCreate('Carottes', 'g').id, category: 'produce' });
+    const items = Object.fromEntries(
+      ['8076800195057', '8076800105056', '3017620422003', '4006381333931'].map((code) => [code, { ...SPAGHETTI, code }]),
+    );
+    const catalog = catalogFor(svc, hidOf(), fakeCatalogue(items).f);
+    const codes = Object.keys(items);
+    for (const [i, name] of ['Pasta', 'Loose', 'Salt', 'Carottes'].entries()) await catalog.addStock({ barcode: codes[i]!, name });
+    expect(svc.products.findByName('Pasta')).toMatchObject({ buyPackSize: 1000, buyPackSource: 'manual' });
+    for (const name of ['Loose', 'Salt', 'Carottes']) expect(svc.products.findByName(name)?.buyPackSize).toBeNull();
   });
 
   it('keeps the barcodes of two households apart', async () => {

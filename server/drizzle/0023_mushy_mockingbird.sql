@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `buy_pack_source` text;

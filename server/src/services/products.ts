@@ -91,6 +91,21 @@ export function createProductService(db: Db, hid: number) {
     label: b.label,
   });
 
+  /** Loose produce and staples have no format, and a free unit (a can, a pack) says nothing about a size. */
+  const writeFormat = (
+    product: { id: number; name: string; category: string | null; buyLoose: boolean; isStaple: boolean },
+    size: number,
+    unit: string,
+    source: 'learned' | 'catalog',
+  ) => {
+    if (product.buyLoose || product.isStaple || size <= 0 || !(FORMAT_UNITS as readonly string[]).includes(unit)) return;
+    if ((product.category ?? guessCategory(product.name)) === 'produce') return;
+    db.update(products)
+      .set({ buyPackSize: size, buyPackUnit: unit, buyPackSource: source })
+      .where(and(mine, eq(products.id, product.id)))
+      .run();
+  };
+
   const svc = {
     /** Every product with the other names it goes by. */
     list() {
@@ -249,7 +264,9 @@ export function createProductService(db: Db, hid: number) {
       const changes = {
         ...rest,
         ...(staple !== undefined ? { isStaple: staple } : {}),
-        ...(buyPack !== undefined ? { buyPackSize: buyPack?.size ?? null, buyPackUnit: buyPack?.unit ?? null } : {}),
+        ...(buyPack !== undefined
+          ? { buyPackSize: buyPack?.size ?? null, buyPackUnit: buyPack?.unit ?? null, buyPackSource: buyPack ? ('manual' as const) : null }
+          : {}),
         ...(allergens !== undefined ? { allergens: allergens === null ? null : JSON.stringify(allergens) } : {}),
         ...(drained !== undefined ? { drainedRatio: drained ? drained.drainedGrams / drained.netGrams : null } : {}),
         ...(name !== undefined ? { name: name.trim(), nameKey: key(name) } : {}),
@@ -284,19 +301,25 @@ export function createProductService(db: Db, hid: number) {
     },
 
     /**
-     * A purchase line teaches the format the product is bought in (eggs by 6, skyr by 450 g): the last one seen wins.
-     * Loose produce and staples have none, and a line in a free unit (a can, a pack) says nothing about a size.
+     * A purchase line teaches the format the product is bought in (eggs by 6, skyr by 450 g): the last one seen wins,
+     * except over a format set by hand. A line only says how much was bought in all, so a whole number of the known
+     * packs (two of 450 g) is not a new, bigger format.
      */
     learnFormat(productId: number, quantity: number, unit: string) {
       const product = svc.get(productId);
       const u = normalizeUnit(unit);
-      if (product.buyLoose || product.isStaple || quantity <= 0 || !(FORMAT_UNITS as readonly string[]).includes(u)) return;
-      if ((product.category ?? guessCategory(product.name)) === 'produce') return;
-      if (product.buyPackSize === quantity && product.buyPackUnit === u) return;
-      db.update(products)
-        .set({ buyPackSize: quantity, buyPackUnit: u })
-        .where(and(mine, eq(products.id, productId)))
-        .run();
+      if (product.buyPackSource === 'manual') return;
+      if (product.buyPackSize && product.buyPackUnit === u) {
+        const packs = quantity / product.buyPackSize;
+        if (Math.round(packs) >= 1 && Math.abs(packs - Math.round(packs)) < 1e-6) return;
+      }
+      writeFormat(product, quantity, u, 'learned');
+    },
+
+    /** The pack the catalogue describes for a scanned code, only for a product that has no format yet. */
+    fillFormat(productId: number, quantity: number, unit: string) {
+      const product = svc.get(productId);
+      if (!product.buyPackSize) writeFormat(product, quantity, normalizeUnit(unit), 'catalog');
     },
 
     /**

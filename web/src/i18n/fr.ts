@@ -661,6 +661,7 @@ export const fr: Messages = {
   'products.barcodeUsePack': 'Utiliser le format {pack}',
   'products.barcodeSaveNutrition': 'Enregistrer la nutrition',
   'products.buyPack': 'Taille habituelle du paquet',
+  'products.buyPackManual': 'Saisie à la main : les achats la conservent. Videz-la pour la réapprendre.',
   'products.buyPackUnit': 'Unité du paquet',
   'products.buyLoose': 'Acheté en vrac (jamais arrondi au paquet)',
   'products.allergens': 'Allergènes',

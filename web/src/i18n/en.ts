@@ -656,6 +656,7 @@ export const en = {
   'products.barcodeUsePack': 'Use pack {pack}',
   'products.barcodeSaveNutrition': 'Save nutrition',
   'products.buyPack': 'Usual pack size',
+  'products.buyPackManual': 'Set by hand: purchases keep it. Clear it to learn it again.',
   'products.buyPackUnit': 'Pack unit',
   'products.buyLoose': 'Bought loose (never rounded up to a pack)',
   'products.allergens': 'Allergens',
