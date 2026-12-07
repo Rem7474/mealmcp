@@ -53,12 +53,10 @@ export function createNextActionsService(
       const alerts = stock.alerts(3);
 
       // Which planned meals of the week go short once the earlier ones have had their share.
-      const short = new Set(
-        projection
-          .project({ from: now, to: week })
-          .meals.filter((m) => m.ingredients.some((i) => i.missing > 0))
-          .map((m) => m.mealId),
-      );
+      const projected = projection.project({ from: now, to: week }).meals;
+      const short = new Set(projected.filter((m) => m.ingredients.some((i) => i.missing > 0)).map((m) => m.mealId));
+      // As on the planning screen, food past its date by then is not a plain "can cook" either.
+      const dated = new Set(projected.filter((m) => m.expiryWarnings.length > 0).map((m) => m.mealId));
 
       // Planned for today and not cooked yet.
       const tonight = planner.list({ from: now, to: now }).filter((m) => !m.cooked);
@@ -71,7 +69,7 @@ export function createNextActionsService(
             name: m.recipeName ?? m.title ?? '',
             mealType: m.mealType,
             recipeId: m.recipeId,
-            canCook: m.recipeId ? !short.has(m.id) : null,
+            canCook: m.recipeId ? !short.has(m.id) && !dated.has(m.id) : null,
           })),
         });
 

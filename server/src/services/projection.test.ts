@@ -83,6 +83,26 @@ describe('chronological stock projection', () => {
     expect(svc.budget.planCost({ from: today(), to: day(8) }).meals).toMatchObject([{ canCook: false, missing: [], expiring: ['Skyr'] }]);
   });
 
+  it('says nothing about a line past its use-by date when the rest covers the meal', () => {
+    svc.stock.add({ name: 'Skyr', quantity: 100, unit: 'g', expiresOn: day(-2), dateKind: 'use_by' });
+    svc.stock.add({ name: 'Skyr', quantity: 500, unit: 'g', expiresOn: day(30) });
+    const bowl = recipe('Skyr bowl', 'Skyr', 100);
+    plan(bowl, 0);
+    plan(bowl, 1);
+    expect(project().map((m) => [m.ingredients[0]!.missing, m.expiryWarnings])).toEqual([
+      [0, []],
+      [0, []],
+    ]);
+    expect(svc.projection.availability({ id: bowl, date: day(2) })).toMatchObject({ canCook: true, expiryWarnings: [] });
+  });
+
+  it('agrees between the home screen and the plan about food past its best-before date', () => {
+    svc.stock.add({ name: 'Skyr', quantity: 100, unit: 'g', expiresOn: day(-2), dateKind: 'best_before' });
+    plan(recipe('Skyr bowl', 'Skyr', 100), 0);
+    expect(svc.budget.planCost({ from: today(), to: today() }).meals).toMatchObject([{ canCook: false }]);
+    expect(svc.nextActions.get().cards.find((c) => c.id === 'cook-today')).toMatchObject({ meals: [{ canCook: false }] });
+  });
+
   it('does not count food past a use-by date', () => {
     svc.stock.add({ name: 'Skyr', quantity: 450, unit: 'g', expiresOn: day(2), dateKind: 'use_by' });
     plan(recipe('Skyr bowl', 'Skyr', 150), 4);
@@ -99,8 +119,8 @@ describe('chronological stock projection', () => {
   });
 
   it('changes nothing when the plan fits the stock', () => {
-    svc.stock.add({ name: 'Rice', quantity: 500, unit: 'g' });
-    const bowl = recipe('Rice bowl', 'Rice', 100);
+    svc.stock.add({ name: 'Quinoa', quantity: 500, unit: 'g' });
+    const bowl = recipe('Quinoa bowl', 'Quinoa', 100);
     const meals = [plan(bowl, 1), plan(bowl, 2)];
     expect(meals.map((m) => [m.stockShortfalls, m.expiryWarnings])).toEqual([
       [[], []],
@@ -150,8 +170,8 @@ describe('chronological stock projection', () => {
   });
 
   it('lets the meals before the period take their share first', () => {
-    svc.stock.add({ name: 'Rice', quantity: 100, unit: 'g' });
-    const bowl = recipe('Rice bowl', 'Rice', 100);
+    svc.stock.add({ name: 'Quinoa', quantity: 100, unit: 'g' });
+    const bowl = recipe('Quinoa bowl', 'Quinoa', 100);
     plan(bowl, 1);
     plan(bowl, 9);
     const list = svc.shopping.generateFromPlan({ from: day(7), to: day(13), includeLowStock: false });
@@ -159,8 +179,8 @@ describe('chronological stock projection', () => {
   });
 
   it('leaves out uncooked meals dated before today, wherever the range starts', () => {
-    svc.stock.add({ name: 'Rice', quantity: 100, unit: 'g' });
-    const bowl = recipe('Rice bowl', 'Rice', 100);
+    svc.stock.add({ name: 'Quinoa', quantity: 100, unit: 'g' });
+    const bowl = recipe('Quinoa bowl', 'Quinoa', 100);
     plan(bowl, -1);
     plan(bowl, 1);
     const week = { from: day(-3), to: day(3) };
@@ -169,11 +189,11 @@ describe('chronological stock projection', () => {
   });
 
   it('labels restocking lines, and can keep enough for the days that follow', () => {
-    svc.stock.add({ name: 'Rice', quantity: 100, unit: 'g' });
-    svc.products.update({ id: svc.products.findByName('Rice')!.id, minStock: 150 });
+    svc.stock.add({ name: 'Quinoa', quantity: 100, unit: 'g' });
+    svc.products.update({ id: svc.products.findByName('Quinoa')!.id, minStock: 150 });
     expect(svc.shopping.generateFromPlan(range())).toMatchObject([{ quantity: 50, restockOnly: true, meals: [] }]);
     plan(recipe('Skyr bowl', 'Skyr', 150), 8);
-    expect(svc.shopping.generateFromPlan(range()).map((i) => i.name)).toEqual(['Rice']);
+    expect(svc.shopping.generateFromPlan(range()).map((i) => i.name)).toEqual(['Quinoa']);
     const ahead = svc.shopping.generateFromPlan(range({ minStockDays: 3 }));
     expect(ahead.find((i) => i.name === 'Skyr')).toMatchObject({ quantity: 150, meals: [], restockOnly: true });
   });

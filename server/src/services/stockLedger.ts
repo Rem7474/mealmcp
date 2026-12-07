@@ -56,7 +56,10 @@ export function createLedger(stockLines: Line[]) {
       return { total, opened: inOpened };
     },
 
-    /** Uses up `requested` of a product on `date`. Returns what could not be found and the dated lines it came across. */
+    /**
+     * Uses up `requested` of a product on `date`. Returns what could not be found and the dated lines that matter: the
+     * ones used past their date, and those that could not count when that leaves something missing.
+     */
     take(product: LedgerProduct, requested: number, unit: string, date: string) {
       let remaining = requested;
       const expired: ExpiredUse[] = [];
@@ -84,7 +87,8 @@ export function createLedger(stockLines: Line[]) {
         } else line.quantity -= take;
       }
       lines = lines.filter((l) => l.approximate || l.quantity > EPSILON);
-      return { missing: remaining > EPSILON ? remaining : 0, expired };
+      const missing = remaining > EPSILON ? remaining : 0;
+      return { missing, expired: missing ? expired : expired.filter((e) => e.usable) };
     },
   };
 }
