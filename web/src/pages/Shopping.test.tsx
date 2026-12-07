@@ -390,3 +390,46 @@ describe('Shopping list', () => {
     expect(calls.find((c) => c.method === 'PATCH' && c.path === '/shopping/9')?.body).toEqual({ checked: true, price: 3.4 });
   });
 });
+
+describe('Shopping estimated pack size', () => {
+  it('marks the line and opens the product sheet, where one save confirms the size', async () => {
+    const { calls } = shoppingApi(
+      [item(1, 'Butter', { quantity: 250, unit: 'g', source: 'plan', packSize: 250, packs: 1, packEstimated: true })],
+      {
+        'GET /products': {
+          status: 200,
+          body: [
+            {
+              id: 1,
+              name: 'Butter',
+              category: 'dairy',
+              defaultUnit: 'g',
+              aliases: [],
+              barcodes: [],
+              isStaple: false,
+              isFood: true,
+              trackStock: true,
+              minStock: null,
+              openedShelfLifeDays: null,
+              frozenShelfLifeDays: null,
+              thawedShelfLifeDays: null,
+              gramsPerPiece: null,
+              gramsPerMl: null,
+              drainedRatio: null,
+            },
+          ],
+        },
+        'PATCH /products/1': { status: 200, body: {} },
+      },
+    );
+    renderApp(<Shopping />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Give the real pack size of Butter' }));
+    expect(await screen.findByLabelText(/Usual pack size/)).toHaveValue('250');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/1')?.body).toMatchObject({
+        buyPack: { size: 250, unit: 'g' },
+      }),
+    );
+  });
+});

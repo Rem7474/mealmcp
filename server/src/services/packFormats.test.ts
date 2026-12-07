@@ -57,7 +57,7 @@ describe('buying format', () => {
   });
 
   it('leaves a product without a known format as it was', () => {
-    plan('Flour', 300, 'g');
+    plan('Quinoa', 300, 'g');
     expect(svc.shopping.generateFromPlan(range())[0]).toMatchObject({ quantity: 300, needed: null, surplus: 0 });
   });
 });

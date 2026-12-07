@@ -350,6 +350,8 @@ export interface ShoppingItem {
   /** Size of one pack in `unit` and how many are on the line, when the product is bought in packs. */
   packSize: number | null;
   packs: number | null;
+  /** The pack size is a typical one, not one known for this household. */
+  packEstimated?: boolean;
   /** What is left over once the meals are served (`quantity` - `needed`). */
   surplus: number;
   /** Place chosen on the line (null: the usual one) and where it will go (null when not tracked in kitchen stock). */
