@@ -44,7 +44,8 @@ export const MAX_CONTEXT_CHARS = 20_000;
 
 /**
  * A planned meal must point to a recipe. Links each `plan.add` to a saved one, folds it into the `recipe.create` that
- * makes its dish (so the order of the taps does not matter), and reports the dishes that have no recipe at all.
+ * makes its dish (every day of it, so the order of the taps does not matter), and reports the dishes that have no
+ * recipe at all.
  */
 function linkPlannedMeals(actions: AiAction[], recipes: { id: number; name: string }[]) {
   const out = actions.map((a) => ({ ...a }));
@@ -59,14 +60,16 @@ function linkPlannedMeals(actions: AiAction[], recipes: { id: number; name: stri
       continue;
     }
     action.recipeId = null;
+    merged.add(action);
     const created = out.find((a) => a.type === 'recipe.create' && fold(a.name) === title);
     if (created?.type !== 'recipe.create') {
       unknown.push(action.title ?? action.label);
-      merged.add(action);
-    } else if (!created.plan) {
-      created.plan = { date: action.date, mealType: action.mealType, servings: action.servings, replace: action.replace };
-      merged.add(action);
+      continue;
     }
+    const slot = { date: action.date, mealType: action.mealType, servings: action.servings, replace: action.replace };
+    const taken = [created.plan, ...(created.morePlans ?? [])].some((p) => p?.date === slot.date && p.mealType === slot.mealType);
+    if (!created.plan) created.plan = slot;
+    else if (!taken) created.morePlans = [...(created.morePlans ?? []), slot];
   }
   return { actions: out.filter((a) => !merged.has(a)), unknown };
 }
@@ -236,23 +239,22 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
         ...messages.map((m, idx) => (image && idx === messages.length - 1 ? { ...m, images: [image] } : m)),
       ];
       const saved = services.recipes.list();
-      // The first answer that plans a dish without a recipe goes back to the model; a second one loses that action.
-      let sentBack = false;
-      const checked = answer.transform((out, ctx) => {
-        const { actions, unknown } = linkPlannedMeals(out.actions, saved);
-        if (unknown.length > 0 && !sentBack) {
-          sentBack = true;
-          ctx.addIssue({
-            code: 'custom',
-            path: ['actions'],
-            message: `no recipe exists for ${unknown.join(', ')}: use "recipe.create" with its "plan" field`,
-          });
-          return z.NEVER;
-        }
-        return { ...out, actions };
-      });
+      // A dish without a recipe goes back to the model; if the last answer still has one, only that action is lost.
+      const checked = (sendBack: boolean) =>
+        answer.transform((out, ctx) => {
+          const { actions, unknown } = linkPlannedMeals(out.actions, saved);
+          if (sendBack && unknown.length > 0) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['actions'],
+              message: `no recipe exists for ${unknown.join(', ')}: use "recipe.create" with its "plan" field`,
+            });
+            return z.NEVER;
+          }
+          return { ...out, actions };
+        });
       try {
-        return await ai.client().json({ household, model, messages: chatMessages }, checked);
+        return await ai.client().json({ household, model, messages: chatMessages }, checked(true), checked(false));
       } catch (err) {
         if (err instanceof AiError) {
           log?.warn('AI chat failed', { reason: err.message, cause: err.cause });
@@ -412,16 +414,12 @@ export function createAiChat(_llm: LlmClient, ai: AiService, services: Services,
               toTaste: i.toTaste ?? false,
             })),
           });
-          if (action.plan) {
-            if (action.plan.replace) clearUncookedSlot(action.plan.date, action.plan.mealType);
-            services.planner.add({
-              date: action.plan.date,
-              mealType: action.plan.mealType,
-              recipeId: recipe.id,
-              servings: action.plan.servings,
-            });
+          const plans = [...(action.plan ? [action.plan] : []), ...(action.morePlans ?? [])];
+          for (const plan of plans) {
+            if (plan.replace) clearUncookedSlot(plan.date, plan.mealType);
+            services.planner.add({ date: plan.date, mealType: plan.mealType, recipeId: recipe.id, servings: plan.servings });
           }
-          return { ok: true as const, count: action.plan ? 2 : 1 };
+          return { ok: true as const, count: 1 + plans.length };
         }
       }
     },

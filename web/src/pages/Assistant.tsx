@@ -142,14 +142,16 @@ function actionDetails(action: AiAction, t: ReturnType<typeof useT>): string {
       return t('assistant.action.removeMeal', { id: action.id });
     case 'plan.cook':
       return t('assistant.action.cookMeal', { id: action.id });
-    case 'recipe.create':
+    case 'recipe.create': {
+      const plans = [...(action.plan ? [action.plan] : []), ...(action.morePlans ?? [])];
       return [
-        action.plan ? `${action.plan.date} · ${meal(action.plan.mealType)}` : action.name,
+        plans.map((p) => `${p.date} · ${meal(p.mealType)}`).join(', ') || action.name,
         t('assistant.action.recipeIngredients', { count: action.ingredients.length }),
-        action.plan?.replace ? t('assistant.action.replace') : null,
+        plans.some((p) => p.replace) ? t('assistant.action.replace') : null,
       ]
         .filter(Boolean)
         .join(' · ');
+    }
   }
 }
 

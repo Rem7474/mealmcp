@@ -565,6 +565,7 @@ export const fr: Messages = {
   'profile.save': 'Enregistrer',
   'profile.saved': 'Profil mis à jour.',
   'err.emailTaken': 'Cette adresse e-mail est déjà utilisée.',
+  'err.noRecipeForMeal': 'Aucune recette ne correspond à ce repas : créez d’abord la recette.',
   'password.title': 'Mot de passe',
   'password.current': 'Mot de passe actuel',
   'password.new': 'Nouveau mot de passe (10 caractères ou plus)',

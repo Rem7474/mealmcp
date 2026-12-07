@@ -690,6 +690,8 @@ export type AiAction =
       ingredients: { name: string; quantity?: number; unit?: string; toTaste?: boolean }[];
       steps?: { text: string; durationMinutes?: number; temperatureC?: number; appliance?: string }[];
       plan?: { date: string; mealType: MealType; servings?: number; replace?: boolean } | null;
+      /** The other days the same new dish is planned on. */
+      morePlans?: { date: string; mealType: MealType; servings?: number; replace?: boolean }[];
     };
 
 export interface StarterProduct {

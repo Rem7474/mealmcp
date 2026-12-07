@@ -114,6 +114,30 @@ describe('Assistant', () => {
 });
 
 describe('Home and the assistant', () => {
+  it('shows every day of a new dish, and explains a meal that has no recipe', async () => {
+    const actions = [
+      {
+        type: 'recipe.create' as const,
+        label: 'Create chili',
+        name: 'Chili',
+        ingredients: [{ name: 'Beans', quantity: 1 }],
+        plan: { date: '2030-05-05', mealType: 'dinner' as const },
+        morePlans: [{ date: '2030-05-06', mealType: 'lunch' as const }],
+      },
+    ];
+    mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Chili twice.', suggest: [], actions } },
+      'POST /ai/actions/execute': { status: 400, body: { error: 'No recipe matches this meal: create the recipe first' } },
+    });
+    renderApp(<Assistant onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'chili');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/2030-05-05 · Dinner, 2030-05-06 · Lunch/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No recipe matches this meal: create the recipe first.');
+  });
+
   it('offers the conversation only when the AI server is usable', async () => {
     mockApi({ 'GET /next-actions': home, 'GET /ai/status': on });
     const { unmount } = renderApp(<Home />);

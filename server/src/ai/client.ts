@@ -316,6 +316,8 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch, sle
       async json<S extends z.ZodType>(
         args: { household: number; model: string; messages: ChatMessage[] },
         schema: S,
+        /** Used for the last attempt: what `schema` sends back to the model can be settled for there. */
+        lastSchema: S = schema,
       ): Promise<z.output<S>> {
         if (!base) throw new AiError('The AI server is not configured');
         if (busy.has(args.household)) throw new TooManyRequestsError('An AI request is already running for your household');
@@ -326,7 +328,7 @@ export function createLlmClient(config: LlmConfig, fetchImpl: Fetch = fetch, sle
           for (let attempt = 0; attempt < 2; attempt++) {
             const text = await runChat({ ...args, messages, json: true });
             try {
-              const parsed = schema.safeParse(extractJson(text));
+              const parsed = (attempt === 0 ? schema : lastSchema).safeParse(extractJson(text));
               if (parsed.success) return parsed.data;
               lastProblem = parsed.error.issues.map((i) => `${i.path.join('.') || 'value'}: ${i.message}`).join('; ');
             } catch (err) {

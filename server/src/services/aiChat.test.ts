@@ -156,6 +156,44 @@ describe('the assistant chat', () => {
     expect(actions[1]).toMatchObject({ type: 'plan.add', recipeId: soup.id });
   });
 
+  it('plans every day of a new dish from the card that creates it', async () => {
+    const dish = (date: string) => ({ type: 'plan.add', label: 'Plan chili', date, mealType: 'dinner', title: 'Chili' });
+    const { chat: c } = chat({
+      reply: 'ok',
+      actions: [
+        { type: 'recipe.create', label: 'Create chili', name: 'Chili', ingredients: [{ name: 'Beans', quantity: 1 }] },
+        dish('2030-05-05'),
+        dish('2030-05-06'),
+        dish('2030-05-06'),
+      ],
+    });
+    const { actions } = await c.reply(say('chili twice'));
+    expect(actions).toHaveLength(1);
+    expect(actions[0]).toMatchObject({ plan: { date: '2030-05-05' }, morePlans: [{ date: '2030-05-06' }] });
+    expect(c.executeAction(aiAction.parse(actions[0]))).toEqual({ ok: true, count: 3 });
+    expect(svc.planner.list({ from: '2030-05-05', to: '2030-05-06' }).map((m) => m.date)).toEqual(['2030-05-05', '2030-05-06']);
+    expect(svc.recipes.list()).toHaveLength(1);
+  });
+
+  it('drops only the dish without a recipe when the first answer was spent on repairing the JSON', async () => {
+    const answers = [
+      'not json',
+      JSON.stringify({
+        reply: 'ok',
+        actions: [{ type: 'plan.add', label: 'Plan chili', date: '2030-05-05', mealType: 'dinner', title: 'Chili' }],
+      }),
+    ];
+    let calls = 0;
+    const f = (async (input: RequestInfo | URL) => {
+      if (new URL(String(input)).pathname === '/v1/models') return new Response(JSON.stringify({ data: [{ id: 'chef' }] }));
+      return new Response(JSON.stringify({ choices: [{ message: { content: answers[calls++] } }] }));
+    }) as typeof fetch;
+    const llm = createLlmClient(config, f);
+    const c = createAiChat(llm, createAiService(llm, svc.settings, household), svc, household);
+    expect(await c.reply(say('chili'))).toEqual({ reply: 'ok', suggest: [], actions: [] });
+    expect(calls).toBe(2);
+  });
+
   it('includes full stock, expiring items, recipe availability, shopping list and weekday in planning screen context', async () => {
     svc.stock.add({ name: 'Steak haché', quantity: 2, unit: 'piece', location: 'fridge', expiresOn: '2099-01-01' });
     svc.recipes.create({

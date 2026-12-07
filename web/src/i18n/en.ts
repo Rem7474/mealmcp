@@ -560,6 +560,7 @@ export const en = {
   'profile.save': 'Save',
   'profile.saved': 'Profile updated.',
   'err.emailTaken': 'This email address is already in use.',
+  'err.noRecipeForMeal': 'No recipe matches this meal: create the recipe first.',
   'password.title': 'Password',
   'password.current': 'Current password',
   'password.new': 'New password (10 characters or more)',
