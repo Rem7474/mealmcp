@@ -13,7 +13,7 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
   );
   tool(
     'add_missing_ingredients',
-    'Add to the shopping list what a recipe is short of (scaled to servings), compared with the stock. What the list already holds is taken off, so calling it again adds nothing. Returns the lines added or increased.',
+    'Add to the shopping list what a recipe is short of (scaled to servings), compared with the stock. What the list already holds for this recipe is taken off, so calling it again adds nothing; generating the list from the plan later does not ask for it twice. Returns the lines added or increased.',
     s.recipeAvailability.shape,
     rw,
     (a) => shopping.addMissing(a),
@@ -28,7 +28,7 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
   tool('remove_shopping_item', 'Remove an item from the shopping list.', s.idParam.shape, del, (a) => shopping.remove(a.id));
   tool(
     'generate_shopping_list',
-    'Rebuild the auto-generated part of the shopping list from the meal plan between two dates. Meals from today on are served in date order from the current stock; each line covers what they go short of and lists those meals, earliest first; lines with restockOnly are only there to get back to a minimum. Returns items, notCoverable (missing from meals dated before shoppingDate, so shopping cannot help) and expiryWarnings. Quantities are rounded up to whole packs; a line with packEstimated=true used a typical pack size because the real one is unknown (set it with update_product buyPack). Manually added items are kept.',
+    'Rebuild the auto-generated part of the shopping list from the meal plan between two dates. Meals from today on are served in date order from the current stock; each line covers what they go short of and lists those meals, earliest first; lines with restockOnly are only there to get back to a minimum. Returns items, notCoverable (missing from meals dated before shoppingDate, so shopping cannot help) and expiryWarnings. Quantities are rounded up to whole packs; a line with packEstimated=true used a typical pack size because the real one is unknown (set it with update_product buyPack). Manually added items are kept; what add_missing_ingredients added for a planned recipe is not asked for again.',
     s.shoppingGenerate.shape,
     rw,
     (a) => shopping.generate(a),

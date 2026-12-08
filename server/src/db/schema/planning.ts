@@ -62,6 +62,8 @@ export const shoppingItems = sqliteTable(
     estimatedPackSize: real('estimated_pack_size'),
     /** Where the person said to put it away when checking it (null: the product's usual place). */
     location: text('location', { enum: LOCATIONS }),
+    /** The recipe a manual line was added for ("add what is missing"); null for anything added by hand. */
+    recipeId: integer('recipe_id').references(() => recipes.id, { onDelete: 'set null' }),
   },
   (t) => [index('shopping_household_idx').on(t.householdId)],
 );
