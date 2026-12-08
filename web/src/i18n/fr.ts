@@ -706,6 +706,7 @@ export const fr: Messages = {
   'nutrition.fatAria': 'Lipides pour 100 g de {name}',
   'nutrition.incomplete': 'Minimum : pas de valeurs pour {names}.',
   'nutrition.noWeight': 'Minimum : poids inconnu pour {names}.',
+  'nutrition.estimated': 'Poids par pièce estimé pour {names}.',
   'nutrition.manual': 'saisies à la main',
   'nutrition.unset': 'Pas encore de valeurs',
   'nutrition.edit': 'Modifier',
