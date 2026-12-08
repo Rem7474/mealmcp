@@ -11,6 +11,10 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      # The CodeQL steps refuse to run with different versions, so they move together.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
   - package-ecosystem: docker
     directory: /
     schedule:
