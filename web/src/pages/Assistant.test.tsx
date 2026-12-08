@@ -8,6 +8,7 @@ import { Home } from './Home';
 beforeEach(() => {
   try {
     localStorage.setItem('mealmcp.lang', 'en');
+    sessionStorage.clear();
   } catch {}
 });
 
@@ -42,9 +43,101 @@ describe('Assistant', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('not available');
     expect(screen.getByText('hello')).toBeInTheDocument();
   });
+
+  it('tries the same question again without repeating it', async () => {
+    const { calls } = mockApi({ 'POST /ai/chat': { status: 400, body: { error: 'The AI server is not available for this household' } } });
+    renderApp(<Assistant onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'hello');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await screen.findByRole('button', { name: 'Try again' });
+    const asked = calls.filter((c) => c.path === '/ai/chat');
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.body).toEqual(asked[0]?.body);
+    expect(screen.getAllByText('hello')).toHaveLength(1);
+  });
+
+  it('shows quick prompts and confirms a proposed action card in one tap', async () => {
+    const action = {
+      type: 'shopping.add' as const,
+      label: 'Add milk to list',
+      items: [{ name: 'Milk', quantity: 1, unit: 'l' }],
+    };
+    const { calls } = mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Ready to add.', suggest: [], actions: [action] } },
+      'POST /ai/actions/execute': { status: 200, body: { ok: true, count: 1 } },
+    });
+    renderApp(<Assistant screen="shopping" onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add essentials to shopping list' }));
+    expect(await screen.findByText('Add milk to list')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/ai/actions/execute')?.body).toEqual(action);
+  });
+
+  it('renders localized details for planning, recipe and stock actions', async () => {
+    const actions = [
+      { type: 'plan.remove' as const, label: 'Remove yesterday dinner', id: 12 },
+      {
+        type: 'recipe.create' as const,
+        label: 'Create & plan Steak & mash',
+        name: 'Steak & mash',
+        ingredients: [
+          { name: 'Steak', quantity: 1, unit: 'piece' },
+          { name: 'Potatoes', quantity: 250, unit: 'g' },
+        ],
+        plan: { date: '2030-06-01', mealType: 'dinner' as const, replace: true },
+      },
+      { type: 'stock.open' as const, label: 'Open steak pack', name: 'Steak', openedOn: '2030-05-30' },
+    ];
+    const { calls } = mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Prepared 3 actions.', suggest: ['planning'], actions } },
+      'POST /ai/actions/execute': { status: 200, body: { ok: true, count: 1 } },
+    });
+    renderApp(<Assistant screen="planning" onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'fix tonight');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Remove meal #12')).toBeInTheDocument();
+    expect(screen.getByText('2030-06-01 · Dinner · 2 ingredients · replaces existing')).toBeInTheDocument();
+    expect(screen.getByText('Open Steak · 2030-05-30')).toBeInTheDocument();
+
+    // Confirming an action reports it in the next turn's assistant context so it isn't re-proposed.
+    await userEvent.click(screen.getAllByRole('button', { name: 'Confirm' })[0]);
+    expect(await screen.findByText('Done')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Your question'), 'another recipe');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    const second = calls.filter((c) => c.path === '/ai/chat')[1]?.body as { messages: { role: string; content: string }[] };
+    expect(second.messages[1].content).toContain('[Applied: Remove yesterday dinner]');
+  });
 });
 
 describe('Home and the assistant', () => {
+  it('shows every day of a new dish, and explains a meal that has no recipe', async () => {
+    const actions = [
+      {
+        type: 'recipe.create' as const,
+        label: 'Create chili',
+        name: 'Chili',
+        ingredients: [{ name: 'Beans', quantity: 1 }],
+        plan: { date: '2030-05-05', mealType: 'dinner' as const },
+        morePlans: [{ date: '2030-05-06', mealType: 'lunch' as const }],
+      },
+    ];
+    mockApi({
+      'GET /ai/status': on,
+      'POST /ai/chat': { status: 200, body: { reply: 'Chili twice.', suggest: [], actions } },
+      'POST /ai/actions/execute': { status: 400, body: { error: 'No recipe matches this meal: create the recipe first' } },
+    });
+    renderApp(<Assistant onClose={() => {}} />);
+    await userEvent.type(screen.getByLabelText('Your question'), 'chili');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText(/2030-05-05 · Dinner, 2030-05-06 · Lunch/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('No recipe matches this meal: create the recipe first.');
+  });
+
   it('offers the conversation only when the AI server is usable', async () => {
     mockApi({ 'GET /next-actions': home, 'GET /ai/status': on });
     const { unmount } = renderApp(<Home />);

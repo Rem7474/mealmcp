@@ -40,7 +40,7 @@ The input is a till receipt. Expand obvious abbreviations ("TOM CER 250G BIO" is
  * of a receipt become the same structured lines, which then go through the same matching against the household's
  * products and the same review. The model returns data only; nothing is written here.
  */
-export function createAiPurchase(llm: LlmClient, ai: AiService, purchase: PurchaseService, household: number) {
+export function createAiPurchase(_llm: LlmClient, ai: AiService, purchase: PurchaseService, household: number) {
   async function run(kind: 'text' | 'receipt' | 'photo', input: string, image?: string) {
     const status = await ai.status();
     const model = kind === 'photo' ? (status.visionModel ?? status.textModel) : status.textModel;
@@ -49,7 +49,7 @@ export function createAiPurchase(llm: LlmClient, ai: AiService, purchase: Purcha
       throw new ValidationError('The AI model cannot read pictures: send a PDF or type the lines');
     let out: z.infer<typeof answer>;
     try {
-      out = await llm.json(
+      out = await ai.client().json(
         {
           household,
           model,

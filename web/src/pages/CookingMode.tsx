@@ -36,7 +36,9 @@ function normalizeText(value: string): string {
   return value
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase();
+    .toLowerCase()
+    .replaceAll('\u0153', 'oe') // ligatures have no NFD decomposition
+    .replaceAll('\u00e6', 'ae');
 }
 
 function tokenize(value: string): string[] {

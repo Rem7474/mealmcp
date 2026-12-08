@@ -4,6 +4,7 @@ import type { Db } from '../db/index.js';
 import { products } from '../db/schema.js';
 import { convertQuantity } from '../domain/convert.js';
 import { ValidationError } from '../domain/errors.js';
+import { expandLigatures } from '../domain/names.js';
 import {
   addInto,
   emptyTotals,
@@ -33,10 +34,9 @@ export interface NutritionHit {
 }
 
 const plain = (text: string) =>
-  text
+  expandLigatures(text.toLowerCase())
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 1);
 

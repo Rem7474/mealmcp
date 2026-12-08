@@ -17,7 +17,16 @@ const PACK_UNITS = ['g', 'ml', 'piece'] as const;
  * usual place and pack, allergens, aliases, barcodes, nutrition, and price — replacing the scattered inputs
  * across Account, Stock and Budget. It opens on what the product is doing right now (stock, recipes, waste).
  */
-export function ProductSheet({ product: p, onClose }: { product: Product; onClose: () => void }) {
+export function ProductSheet({
+  product: p,
+  estimate,
+  onClose,
+}: {
+  product: Product;
+  /** A typical pack size to start from, when the product has none and the shopping list guessed one. */
+  estimate?: { size: number; unit: string };
+  onClose: () => void;
+}) {
   const { t, lang } = useI18n();
   const currency = useCurrency();
   const { run, pending } = useAction();
@@ -38,8 +47,10 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
   const [barcode, setBarcode] = useState(p.barcode ?? '');
   const [defaultLocation, setDefaultLocation] = useState<string>(p.defaultLocation ?? '');
   const [buyLoose, setBuyLoose] = useState(p.buyLoose ?? false);
-  const [buyPackSize, setBuyPackSize] = useState(p.buyPackSize != null ? String(p.buyPackSize) : '');
-  const [buyPackUnit, setBuyPackUnit] = useState<string>(p.buyPackUnit ?? 'g');
+  // An estimate passed by the shopping list is only a starting value: saving the sheet makes it the real one.
+  const known = p.buyPackSize ?? estimate?.size;
+  const [buyPackSize, setBuyPackSize] = useState(known != null ? String(known) : '');
+  const [buyPackUnit, setBuyPackUnit] = useState<string>(p.buyPackUnit ?? estimate?.unit ?? 'g');
   const [allergens, setAllergens] = useState<string[] | null>(p.allergens ?? null);
   const [minStock, setMinStock] = useState(p.minStock !== null ? String(p.minStock) : '');
   const [openedDays, setOpenedDays] = useState(p.openedShelfLifeDays !== null ? String(p.openedShelfLifeDays) : '');
@@ -63,7 +74,8 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
         setCatalogHit(res.hit);
         if (res.hit.brand && !brand.trim()) setBrand(res.hit.brand);
         if (res.hit.packSize && !buyPackSize.trim() && !buyLoose) {
-          setBuyPackSize(String(res.hit.packSize.size));
+          // The pack as it is sold: six pots of 125 g are one 750 g format.
+          setBuyPackSize(String(res.hit.packSize.size * res.hit.packSize.count));
           setBuyPackUnit(res.hit.packSize.unit);
         }
       } else {
@@ -104,7 +116,10 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
 
     // Only what was touched is sent: an untouched pack size or allergen list stays as the server learned it.
     const packSize = numOrNull(buyPackSize);
-    const packChanged = packSize !== (p.buyPackSize ?? null) || (packSize !== null && buyPackUnit !== (p.buyPackUnit ?? 'g'));
+    // Saying a product is bought loose must not record the estimate that was only filling the field.
+    const packChanged =
+      !(buyLoose && p.buyPackSize == null) &&
+      (packSize !== (p.buyPackSize ?? null) || (packSize !== null && buyPackUnit !== (p.buyPackUnit ?? 'g')));
     const allergensChanged = JSON.stringify(allergens) !== JSON.stringify(p.allergens ?? null);
     const trimmedBarcode = barcode.trim();
 
@@ -351,7 +366,16 @@ export function ProductSheet({ product: p, onClose }: { product: Product; onClos
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label={t('products.buyPack')}>
+            <Field
+              label={t('products.buyPack')}
+              hint={
+                p.buyPackSource === 'manual'
+                  ? t('products.buyPackManual')
+                  : p.buyPackSize == null && estimate
+                    ? t('products.buyPackEstimate')
+                    : undefined
+              }
+            >
               <Input
                 inputMode="decimal"
                 disabled={buyLoose}

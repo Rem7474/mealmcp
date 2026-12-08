@@ -20,6 +20,7 @@ import { toBase } from '../domain/units.js';
 import type { PlannerService } from './planner.js';
 import type { PriceService } from './prices.js';
 import type { ProductService } from './products.js';
+import type { ProjectionService } from './projection.js';
 import type { RecipeService } from './recipes.js';
 import type { StockService } from './stock.js';
 
@@ -33,6 +34,7 @@ export function createBudgetService(
   recipes: RecipeService,
   planner: PlannerService,
   prices: PriceService,
+  projection: ProjectionService,
 ) {
   const mine = eq(expenses.householdId, hid);
   const inRange = (from?: string, to?: string) =>
@@ -357,6 +359,15 @@ export function createBudgetService(
       const planned = planner.list(range);
       const currency = svc.household().currency;
       const byId = planned.some((m) => m.recipeId) ? new Map(productService.list().map((p) => [p.id, p])) : new Map();
+      const projected = new Map(
+        projection.project(range).meals.map((m) => [
+          m.mealId,
+          {
+            missing: [...new Set(m.ingredients.filter((i) => i.missing > 0).map((i) => i.name))],
+            expiring: [...new Set(m.expiryWarnings.map((w) => w.ingredient))],
+          },
+        ]),
+      );
       const meals = planned.map((meal) => {
         if (!meal.recipeId)
           return {
@@ -367,10 +378,13 @@ export function createBudgetService(
             unpricedIngredients: [] as string[],
             canCook: null as boolean | null,
             missing: [] as string[],
+            expiring: [] as string[],
             missingEquipment: [] as string[],
           };
         const cost = svc.recipeCost({ id: meal.recipeId, servings: meal.servings }, { byId, currency });
-        // Stock status of this meal on its own (other planned meals are not subtracted).
+        // Stock status once the meals planned before this one have had their share. A cooked or past meal is not
+        // in the projection and is judged on its own.
+        const slot = projected.get(meal.id);
         const availability = recipes.availability({ id: meal.recipeId, servings: meal.servings });
         return {
           id: meal.id,
@@ -378,8 +392,9 @@ export function createBudgetService(
           name: cost.name,
           costCents: cost.totalCents,
           unpricedIngredients: cost.unpricedIngredients,
-          canCook: availability.canCook,
-          missing: availability.ingredients.filter((i) => i.missing > 0).map((i) => i.name),
+          canCook: slot ? slot.missing.length === 0 && slot.expiring.length === 0 : availability.canCook,
+          missing: slot ? slot.missing : availability.ingredients.filter((i) => i.missing > 0).map((i) => i.name),
+          expiring: slot?.expiring ?? [],
           missingEquipment: availability.missingEquipment,
         };
       });

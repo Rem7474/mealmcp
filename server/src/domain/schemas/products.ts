@@ -89,7 +89,7 @@ export const productUpdate = z.object({
     .nullable()
     .optional()
     .describe(
-      'How it is usually bought: one pack holds `size` of `unit` (eggs 6 piece, skyr 450 g). Learned from receipts; null forgets it.',
+      'How it is usually bought: one pack holds `size` of `unit` (eggs 6 piece, skyr 450 g). Learned from purchases or a scanned barcode; a value set here is kept over later purchases. Null forgets it and lets it be learned again.',
     ),
   buyLoose: z
     .boolean()

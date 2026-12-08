@@ -84,7 +84,7 @@ describe('plan -> shopping -> stock', () => {
     const list = svc.shopping.generateFromPlan(range);
     expect(list.map((i) => [i.name, i.quantity, i.unit, i.source]).sort()).toEqual([
       ['Coffee', null, 'piece', 'manual'],
-      ['Eggs', 4, 'piece', 'plan'],
+      ['Eggs', 6, 'piece', 'plan'], // 4 missing, rounded up to the typical box of 6
       ['Milk', 1000, 'ml', 'plan'],
     ]);
     // Regenerating replaces generated items instead of piling them up.
@@ -103,18 +103,19 @@ describe('plan -> shopping -> stock', () => {
         .sort(),
     ).toEqual([
       ['Coffee', 1],
+      ['Eggs', 2], // left over from the box
       ['Flour', 500],
     ]);
     expect(() => svc.planner.cook(meal.id)).toThrow();
   });
 
   it('does not dilute meal attribution in shopping_item_meals when includeLowStock adds minStock', () => {
-    const stockLine = svc.stock.add({ name: 'Rice', quantity: 300, unit: 'g', location: 'pantry' });
+    const stockLine = svc.stock.add({ name: 'Quinoa', quantity: 300, unit: 'g', location: 'pantry' });
     svc.products.update({ id: stockLine.productId, minStock: 500 });
     const recipe = svc.recipes.create({
       name: 'Risotto',
       servings: 2,
-      ingredients: [{ name: 'Rice', quantity: 500, unit: 'g' }],
+      ingredients: [{ name: 'Quinoa', quantity: 500, unit: 'g' }],
       steps: [{ text: 'Cook' }],
     });
     const meal = svc.planner.add({ date: '2030-03-02', mealType: 'dinner', recipeId: recipe.id, servings: 2 });
@@ -127,7 +128,7 @@ describe('plan -> shopping -> stock', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0].quantity).toBe(200);
     // When stock already covers the meal (600 g >= 500 g) and only minStock causes buying, meal attribution is 0 rows.
-    svc.stock.add({ name: 'Rice', quantity: 300, unit: 'g', location: 'pantry' });
+    svc.stock.add({ name: 'Quinoa', quantity: 300, unit: 'g', location: 'pantry' });
     const restockOnly = svc.shopping.generateFromPlan({ from: '2030-03-01', to: '2030-03-07', includeLowStock: true });
     expect(restockOnly).toHaveLength(1);
     expect(restockOnly[0].quantity).toBe(400);
