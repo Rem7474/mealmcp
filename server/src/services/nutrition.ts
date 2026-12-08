@@ -4,7 +4,6 @@ import type { Db } from '../db/index.js';
 import { products } from '../db/schema.js';
 import { convertQuantity } from '../domain/convert.js';
 import { ValidationError } from '../domain/errors.js';
-import { expandLigatures } from '../domain/names.js';
 import {
   addInto,
   emptyTotals,
@@ -15,6 +14,7 @@ import {
   roundTotals,
   scale,
 } from '../domain/nutrition.js';
+import { closestHit } from '../domain/nutritionMatch.js';
 import type { nutritionPlan, nutritionSearch, productNutritionSet } from '../domain/schemas.js';
 import { type CatalogHit, createCatalogClient, type Fetch } from './catalog.js';
 import type { PlannerService } from './planner.js';
@@ -26,33 +26,13 @@ import type { SettingsService } from './settings.js';
 const nutritional = (h: CatalogHit): NutritionHit | null =>
   h.per100 ? { code: h.code, name: h.name, brands: h.brands, per100: h.per100 } : null;
 
+export { closestHit };
+
 export interface NutritionHit {
   code: string;
   name: string;
   brands: string | null;
   per100: NutrientValues;
-}
-
-const plain = (text: string) =>
-  expandLigatures(text.toLowerCase())
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 1);
-
-/** The hit closest to a product name: all its words present, then the shortest (most generic) name. */
-export function closestHit(name: string, hits: NutritionHit[]): NutritionHit | null {
-  const want = plain(name);
-  if (want.length === 0) return null;
-  let best: { hit: NutritionHit; score: number } | null = null;
-  for (const hit of hits) {
-    const words = new Set(plain(hit.name));
-    const found = want.filter((w) => [...words].some((x) => x === w || x.startsWith(w) || w.startsWith(x))).length;
-    if (found < Math.ceil(want.length / 2)) continue;
-    const score = (found / want.length) * 100 - hit.name.length * 0.2 - (hit.brands ? 5 : 0);
-    if (!best || score > best.score) best = { hit, score };
-  }
-  return best?.hit ?? null;
 }
 
 /**
