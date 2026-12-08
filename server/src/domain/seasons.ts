@@ -1,3 +1,5 @@
+import { expandLigatures } from './names.js';
+
 /**
  * Seasonal produce calendar, bundled with the app (no network, no tracking).
  *
@@ -145,8 +147,7 @@ const ENTRIES: Entry[] = [
 ];
 
 const normalize = (s: string) =>
-  s
-    .toLowerCase()
+  expandLigatures(s.toLowerCase())
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')

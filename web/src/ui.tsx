@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { useT } from './i18n';
 
 const field =
@@ -77,7 +78,7 @@ export function Accordion({ summary, children, defaultOpen }: { summary: ReactNo
   );
 }
 
-function useWide() {
+export function useWide() {
   const query = '(min-width: 1024px)';
   const matches = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
   const [wide, setWide] = useState(matches);
@@ -118,14 +119,26 @@ export function Disclose({ summary, children, className = '' }: { summary: React
   );
 }
 
-export function Badge({ tone = 'muted', children }: { tone?: 'muted' | 'warn' | 'danger' | 'accent'; children: ReactNode }) {
+export function Badge({
+  tone = 'muted',
+  className = '',
+  children,
+}: {
+  tone?: 'muted' | 'warn' | 'danger' | 'accent';
+  className?: string;
+  children: ReactNode;
+}) {
   const tones = {
     muted: 'bg-surface-high text-ink/85',
     warn: 'bg-warn/15 text-warn',
     danger: 'bg-danger/15 text-danger',
     accent: 'bg-accent/20 text-accent-soft',
   };
-  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
+  return (
+    <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]} ${className}`}>
+      {children}
+    </span>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {
@@ -234,12 +247,121 @@ function useSwipeToClose(dialog: RefObject<HTMLDialogElement | null>, body: RefO
  * centred dialog on a wide screen. It is a native <dialog>, so focus is trapped, Escape closes it and the page
  * behind stays still. Mount it only while it is open.
  */
-export function Sheet({ title, onClose, children }: { title: ReactNode; onClose: () => void; children: ReactNode }) {
+export function Sheet({
+  title,
+  onClose,
+  headerActions,
+  footer,
+  variant = 'modal',
+  children,
+}: {
+  title: ReactNode;
+  onClose: () => void;
+  headerActions?: ReactNode;
+  footer?: ReactNode;
+  variant?: 'modal' | 'drawer';
+  children: ReactNode;
+}) {
   const t = useT();
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const pressedOutside = useRef(false);
   const swipe = useSwipeToClose(ref, body, onClose);
+  useEffect(() => {
+    const d = ref.current;
+    if (!d || d.open) return;
+    if (typeof d.showModal === 'function') d.showModal();
+    else d.setAttribute('open', '');
+  }, []);
+  const supportsClosedBy = typeof HTMLDialogElement !== 'undefined' && 'closedBy' in HTMLDialogElement.prototype;
+  const isOutside = (clientX: number, clientY: number) => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) return false;
+    return clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom;
+  };
+  const drawer = variant === 'drawer';
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={onClose}
+      onPointerDown={
+        supportsClosedBy
+          ? undefined
+          : (e) => {
+              pressedOutside.current = isOutside(e.clientX, e.clientY);
+            }
+      }
+      onPointerUp={
+        supportsClosedBy
+          ? undefined
+          : (e) => {
+              if (pressedOutside.current && isOutside(e.clientX, e.clientY)) onClose();
+              pressedOutside.current = false;
+            }
+      }
+      onKeyDown={(e) => e.key === 'Escape' && typeof ref.current?.showModal !== 'function' && onClose()}
+      {...swipe}
+      className={
+        drawer
+          ? 'sheet m-0 mt-auto h-[92dvh] max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex md:mt-0 md:ml-auto md:h-[100dvh] md:max-h-[100dvh] md:max-w-xl md:rounded-none md:rounded-l-3xl'
+          : 'sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex sm:m-auto sm:max-w-lg sm:rounded-3xl'
+      }
+    >
+      <div className={`flex shrink-0 touch-none justify-center pt-2 ${drawer ? 'md:hidden' : 'sm:hidden'}`} aria-hidden="true">
+        <div className="h-1 w-10 rounded-full bg-control" />
+      </div>
+      <header
+        className={`flex shrink-0 touch-none items-center justify-between gap-2 px-4 pt-3 pb-2.5 sm:px-5 ${drawer ? 'border-b border-line' : ''}`}
+      >
+        <h2 id={titleId} className="min-w-0 truncate text-xl sm:text-2xl">
+          {title}
+        </h2>
+        <div className="flex shrink-0 items-center gap-1">
+          {headerActions}
+          <Button variant="ghost" className="-mr-2 w-11 px-0! sm:w-9" aria-label={t('app.close')} onClick={onClose}>
+            <X size={18} />
+          </Button>
+        </div>
+      </header>
+      <div
+        ref={body}
+        className={`flex-1 overscroll-contain overflow-y-auto px-4 sm:px-5 ${footer ? 'py-3' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'}`}
+      >
+        {children}
+      </div>
+      {footer && (
+        <div className="shrink-0 border-t border-line bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+          {footer}
+        </div>
+      )}
+    </dialog>
+  );
+}
+
+/** Native modal confirmation dialog replacing browser `window.confirm()`, with autofocus on the safe Cancel action. */
+export function ConfirmDialog({
+  title,
+  message,
+  confirmLabel,
+  danger = true,
+  pending = false,
+  onConfirm,
+  onClose,
+}: {
+  title: ReactNode;
+  message: ReactNode;
+  confirmLabel?: string;
+  danger?: boolean;
+  pending?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const titleId = useId();
+  const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d || d.open) return;
@@ -251,26 +373,113 @@ export function Sheet({ title, onClose, children }: { title: ReactNode; onClose:
       ref={ref}
       aria-labelledby={titleId}
       onClose={onClose}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
       onKeyDown={(e) => e.key === 'Escape' && typeof ref.current?.showModal !== 'function' && onClose()}
-      {...swipe}
-      className="sheet m-0 mt-auto max-h-[92dvh] w-full max-w-none flex-col overflow-hidden rounded-t-3xl bg-surface p-0 text-ink shadow-2xl open:flex sm:m-auto sm:max-w-lg sm:rounded-3xl"
+      className="sheet m-auto w-[min(calc(100%-2rem),26rem)] flex-col overflow-hidden rounded-3xl bg-surface p-5 text-ink shadow-2xl open:flex"
     >
-      <div className="flex shrink-0 touch-none justify-center pt-2 sm:hidden" aria-hidden="true">
-        <div className="h-1 w-10 rounded-full bg-control" />
-      </div>
-      <header className="flex touch-none items-center justify-between gap-3 px-5 pt-3 pb-2">
-        <h2 id={titleId} className="text-2xl">
-          {title}
-        </h2>
-        <Button variant="ghost" className="-mr-2 w-11 px-0! sm:w-9" aria-label={t('app.close')} onClick={onClose}>
-          <X size={18} />
+      <h2 id={titleId} className="text-xl">
+        {title}
+      </h2>
+      <p className="mt-2 text-sm text-muted">{message}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button autoFocus onClick={onClose} disabled={pending}>
+          {t('common.cancel')}
         </Button>
-      </header>
-      <div ref={body} className="overscroll-contain overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        {children}
+        <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm} disabled={pending}>
+          {confirmLabel ?? t('common.confirm')}
+        </Button>
       </div>
     </dialog>
+  );
+}
+
+export interface ActionItem {
+  key: string;
+  label: string;
+  aria?: string;
+  danger?: boolean;
+  /** Renders a subtle horizontal divider above this item to separate action groups. */
+  divider?: boolean;
+  run: () => void;
+}
+
+/**
+ * A button-revealing-a-button-group using the native Popover API + CSS Anchor Positioning:
+ * light-dismiss on outside click and Escape, top-layer rendering, and automatic viewport edge flipping.
+ */
+export function ActionPopover({
+  label,
+  actions,
+  triggerClassName = 'flex size-11 cursor-pointer items-center justify-center rounded-lg text-xl leading-none text-muted hover:bg-ink/10 active:bg-ink/10 sm:size-8',
+}: {
+  label: string;
+  actions: ActionItem[];
+  triggerClassName?: string;
+}) {
+  const id = useId();
+  const popoverRef = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <button type="button" aria-label={label} popoverTarget={id} className={triggerClassName}>
+        ⋯
+      </button>
+      <div id={id} ref={popoverRef} popover="auto" className="action-popover w-48 rounded-2xl bg-surface-high p-1.5 shadow-xl">
+        {actions.map((a, idx) => (
+          <div key={a.key}>
+            {a.divider && idx > 0 && <div role="separator" className="my-1 border-t border-line" />}
+            <button
+              type="button"
+              aria-label={a.aria}
+              className={`flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm hover:bg-ink/8 active:bg-ink/10 ${a.danger ? 'text-danger' : ''}`}
+              onClick={() => {
+                popoverRef.current?.hidePopover?.();
+                a.run();
+              }}
+            >
+              {a.label}
+            </button>
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Segmented pill tab bar to switch between views without hiding content in folded accordions. */
+export function Tabs<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  items: { id: T; label: ReactNode }[];
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label={label}
+      className="flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+    >
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors sm:h-9 ${
+              active ? 'bg-accent/20 text-accent-soft' : 'bg-surface text-muted hover:bg-surface-high hover:text-ink'
+            }`}
+          >
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -297,7 +506,7 @@ export function Field({
 
 /** The one main action of a screen on a phone: a squircle button within thumb reach, above the tab bar. */
 export function Fab({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
+  const button = (
     <button
       type="button"
       aria-label={label}
@@ -308,4 +517,6 @@ export function Fab({ label, onClick }: { label: string; onClick: () => void }) 
       <Plus size={24} weight="bold" />
     </button>
   );
+  // Portalled to document.body so animated ancestors (e.g. `.stagger` transforms) never trap `position: fixed`.
+  return typeof document === 'undefined' ? button : createPortal(button, document.body);
 }

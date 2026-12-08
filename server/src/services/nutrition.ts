@@ -4,6 +4,7 @@ import type { Db } from '../db/index.js';
 import { products } from '../db/schema.js';
 import { convertQuantity } from '../domain/convert.js';
 import { ValidationError } from '../domain/errors.js';
+import { expandLigatures } from '../domain/names.js';
 import {
   addInto,
   emptyTotals,
@@ -33,10 +34,9 @@ export interface NutritionHit {
 }
 
 const plain = (text: string) =>
-  text
+  expandLigatures(text.toLowerCase())
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 1);
 
@@ -93,20 +93,20 @@ export function createNutritionService(
     },
 
     /** One product by barcode. */
-    async lookup(code: string): Promise<NutritionHit | null> {
+    async lookup(code: string, lang?: string): Promise<NutritionHit | null> {
       requireOn();
-      const hit = await catalog.product(code);
+      const hit = await catalog.product(code, lang);
       return hit ? nutritional(hit) : null;
     },
 
     /** Keeps nutrition values on a product: fetched from a barcode, or typed by hand. Without either, clears them. */
-    async setProduct({ id, code, per100 }: z.infer<typeof productNutritionSet>) {
+    async setProduct({ id, code, lang, per100 }: z.infer<typeof productNutritionSet>) {
       requireOn();
       productService.get(id); // Throws when the product is not in this household.
       let value: ProductNutrition | null = null;
       let hit: NutritionHit | null = null;
       if (code) {
-        hit = await svc.lookup(code);
+        hit = await svc.lookup(code, lang);
         if (!hit) throw new ValidationError('That product has no usable nutrition values on Open Food Facts.');
         value = { per100: hit.per100, source: 'openfoodfacts', code: hit.code, label: [hit.name, hit.brands].filter(Boolean).join(' · ') };
       } else if (per100) {

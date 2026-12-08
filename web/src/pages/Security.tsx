@@ -4,7 +4,7 @@ import { api, useAction } from '../api';
 import { formatDate } from '../format';
 import { useI18n } from '../i18n';
 import type { SessionInfo, User } from '../types';
-import { Badge, Button, Card, Empty, Input } from '../ui';
+import { Badge, Button, Card, ConfirmDialog, Empty, Input } from '../ui';
 import { meKey, resetSession } from './AuthPage';
 
 const day = (ms: number) => formatDate(new Date(ms).toISOString().slice(0, 10));
@@ -237,17 +237,32 @@ export function DeleteAccountCard({ user }: { user: User }) {
   const queryClient = useQueryClient();
   const { run, pending } = useAction();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [password, setPassword] = useState('');
 
-  const submit = async (e: FormEvent) => {
+  const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!window.confirm(t(user.role === 'owner' ? 'danger.confirmOwner' : 'danger.confirmMember'))) return;
+    setConfirming(true);
+  };
+
+  const confirmDelete = async () => {
+    setConfirming(false);
     await run(() => api.del('/auth/account', { password }));
     await resetSession(queryClient);
   };
 
   return (
     <Card title={t('danger.title')}>
+      {confirming && (
+        <ConfirmDialog
+          title={t('danger.title')}
+          message={t(user.role === 'owner' ? 'danger.confirmOwner' : 'danger.confirmMember')}
+          confirmLabel={t('danger.confirm')}
+          pending={pending}
+          onConfirm={() => void confirmDelete()}
+          onClose={() => setConfirming(false)}
+        />
+      )}
       <p className="text-sm text-muted">{t(user.role === 'owner' ? 'danger.helpOwner' : 'danger.helpMember')}</p>
       {!open ? (
         <Button variant="danger" className="mt-3" onClick={() => setOpen(true)}>

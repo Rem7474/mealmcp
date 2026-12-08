@@ -1,7 +1,8 @@
 import { fireEvent, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from './test/utils';
-import { Sheet } from './ui';
+import { ActionPopover, ConfirmDialog, Fab, Sheet } from './ui';
 
 beforeEach(() => {
   try {
@@ -85,5 +86,43 @@ describe('Sheet swipe to close', () => {
     fireEvent.touchEnd(title);
     vi.advanceTimersByTime(200);
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('ConfirmDialog and ActionPopover', () => {
+  it('calls onConfirm and onClose on ConfirmDialog buttons', async () => {
+    vi.useRealTimers();
+    const onConfirm = vi.fn();
+    const onClose = vi.fn();
+    renderApp(<ConfirmDialog title="Delete?" message="Are you sure?" confirmLabel="Delete" onConfirm={onConfirm} onClose={onClose} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs ActionPopover item callback on click', async () => {
+    vi.useRealTimers();
+    const run = vi.fn();
+    renderApp(<ActionPopover label="More" actions={[{ key: 'edit', label: 'Edit', run }]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit', hidden: true }));
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('portals Fab to document.body so animated ancestors cannot trap fixed positioning', async () => {
+    vi.useRealTimers();
+    const onClick = vi.fn();
+    const { container } = renderApp(
+      <div className="stagger">
+        <div>
+          <Fab label="Add item" onClick={onClick} />
+        </div>
+      </div>,
+    );
+    const fab = screen.getByRole('button', { name: 'Add item' });
+    expect(fab.parentElement).toBe(document.body);
+    expect(container.contains(fab)).toBe(false);
+    await userEvent.click(fab);
+    expect(onClick).toHaveBeenCalledTimes(1);
   });
 });

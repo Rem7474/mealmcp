@@ -1,16 +1,16 @@
-import { Barcode, Minus, Package, Plus, Snowflake, Thermometer } from '@phosphor-icons/react';
+import { CheckSquare, MagnifyingGlass, Minus, Package, Plus, Snowflake, Thermometer } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { api, useAction } from '../api';
-import { daysUntil, formatDate, formatMoney, formatQty, LOCATIONS } from '../format';
-import { locale, useT } from '../i18n';
-import type { CatalogLookup, Product, StockAlerts, StockItem, WasteSummary } from '../types';
-import { Accordion, Badge, Button, Card, Empty, Fab, Field, Input, Select, Sheet } from '../ui';
-import { ProductNutritionCard } from './Nutrition';
+import { addDays, daysUntil, formatDate, formatMoney, formatMonth, formatQty, LOCATIONS, today } from '../format';
+import { locale, type MessageKey, useT } from '../i18n';
+import type { CatalogLookup, CatalogSearchHit, Location, StockAlerts, StockItem, WasteSummary } from '../types';
+import { type ActionItem, ActionPopover, Badge, Button, Card, Empty, Fab, Field, Input, Select, Sheet, Tabs, useWide } from '../ui';
+import { confirmation } from '../undo';
 import { ProductSheet } from './ProductSheet';
-import { CameraScan, canScan, cleanCode, isCode } from './Scan';
+import { BarcodeField, cleanCode, isCode } from './Scan';
 import { StarterStockCard } from './Starter';
-import { LocationSelect, PriceHistoryView, ProductDatalist, parseQty, UnitPrice, useCurrency, useProducts } from './shared';
+import { LocationSelect, ProductDatalist, parseQty, productListFor, UnitPrice, useCurrency, useProducts } from './shared';
 
 const LOCATION_ICON = {
   fridge: <Thermometer size={16} className="text-accent" />,
@@ -20,10 +20,38 @@ const LOCATION_ICON = {
 
 export function Stock() {
   const t = useT();
+  const { run, pending } = useAction();
   const stock = useQuery({ queryKey: ['stock'], queryFn: () => api.get<StockItem[]>('/stock') });
   const alerts = useQuery({ queryKey: ['alerts'], queryFn: () => api.get<StockAlerts>('/stock/alerts') });
-  const products = useProducts();
   const items = stock.data ?? [];
+  const wide = useWide();
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [consuming, setConsuming] = useState(false);
+  const [locationFilter, setLocationFilter] = useState<'all' | Location>('all');
+
+  const toggleSelect = (id: number) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  const bulkMove = async (location: Location) => {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    await run(() => Promise.all(ids.map((id) => api.patch(`/stock/${id}`, { location }))));
+    setSelected(new Set());
+    setSelecting(false);
+  };
+
+  const bulkDelete = async () => {
+    const ids = [...selected];
+    if (ids.length === 0) return;
+    await run(() => Promise.all(ids.map((id) => api.del(`/stock/${id}`))));
+    setSelected(new Set());
+    setSelecting(false);
+  };
 
   return (
     <>
@@ -87,13 +115,81 @@ export function Stock() {
         </Card>
       )}
       {stock.isSuccess && items.length === 0 && <StarterStockCard />}
-      <AddForm />
+      <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+        {items.length > 0 && (
+          <>
+            <Button
+              variant={selecting ? 'active' : 'secondary'}
+              aria-pressed={selecting}
+              onClick={() => {
+                setSelecting((s) => !s);
+                setSelected(new Set());
+              }}
+              className="max-sm:flex-1"
+            >
+              <CheckSquare size={16} />
+              {selecting ? t('stock.select.done') : t('stock.select.toggle')}
+            </Button>
+            <Button onClick={() => setConsuming(true)} className="max-sm:flex-1">
+              <Minus size={16} />
+              {t('stock.consume.title')}
+            </Button>
+          </>
+        )}
+        <AddForm />
+      </div>
+      {consuming && <ConsumeSheet onClose={() => setConsuming(false)} />}
+      {selecting && selected.size > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-high p-3 text-sm">
+          <span className="font-medium">{t('stock.select.count', { n: selected.size })}</span>
+          <Select
+            aria-label={t('stock.select.moveTo')}
+            value=""
+            disabled={pending}
+            onChange={(e) => {
+              if (e.target.value) void bulkMove(e.target.value as Location);
+            }}
+            className="h-10 sm:h-9"
+          >
+            <option value="">{t('stock.select.moveTo')}</option>
+            {LOCATIONS.map((l) => (
+              <option key={l} value={l}>
+                {t(`location.${l}`)}
+              </option>
+            ))}
+          </Select>
+          <Button variant="danger" compact disabled={pending} onClick={() => void bulkDelete()}>
+            {t('stock.select.delete')}
+          </Button>
+        </div>
+      )}
+      {items.length > 0 && (
+        <div className="lg:hidden">
+          <Tabs
+            label={t('location.label')}
+            value={locationFilter}
+            onChange={setLocationFilter}
+            items={[
+              { id: 'all', label: `${t('shopping.filter.all')} (${items.length})` },
+              ...LOCATIONS.map((l) => ({
+                id: l,
+                label: (
+                  <>
+                    {LOCATION_ICON[l]}
+                    <span>{t(`location.${l}`)}</span>
+                    <span className="text-xs text-muted tabular-nums">{items.filter((i) => i.location === l).length}</span>
+                  </>
+                ),
+              })),
+            ]}
+          />
+        </div>
+      )}
       <div className="grid items-start gap-x-4 gap-y-6 lg:grid-cols-3">
-        {LOCATIONS.map((location) => {
-          // What goes off first comes first; items without a date sink to the bottom.
-          const here = items
-            .filter((i) => i.location === location)
-            .sort((a, b) => (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999'));
+        {(wide || locationFilter === 'all' ? LOCATIONS : [locationFilter]).map((location) => {
+          // Group multiple lots of the same product together; opened lots always surface before sealed ones.
+          const here = items.filter((i) => i.location === location);
+          const groups = groupStockByProduct(here);
           return (
             <section key={location}>
               <h2 className="mb-2 flex items-center gap-2 px-1 text-xl">
@@ -107,10 +203,26 @@ export function Stock() {
                   {stock.data ? t('stock.nothingHere') : ' '}
                 </p>
               ) : (
-                <ul className="divide-y divide-line rounded-2xl bg-surface px-3.5">
-                  {here.map((item) => (
-                    <StockRow key={item.id} item={item} />
-                  ))}
+                <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface px-3.5">
+                  {groups.map((group) =>
+                    group.length === 1 ? (
+                      <StockRow
+                        key={group[0]!.id}
+                        item={group[0]!}
+                        selecting={selecting}
+                        selected={selected.has(group[0]!.id)}
+                        onToggle={() => toggleSelect(group[0]!.id)}
+                      />
+                    ) : (
+                      <StockGroup
+                        key={`p-${group[0]!.productId}`}
+                        items={group}
+                        selecting={selecting}
+                        selected={selected}
+                        onToggle={toggleSelect}
+                      />
+                    ),
+                  )}
                 </ul>
               )}
             </section>
@@ -118,8 +230,6 @@ export function Stock() {
         })}
       </div>
       <WasteCard />
-      <Thresholds products={products.data ?? []} />
-      <ProductNutritionCard />
     </>
   );
 }
@@ -148,6 +258,8 @@ function AddForm() {
   const [code, setCode] = useState('');
   const [camera, setCamera] = useState(false);
   const [looking, setLooking] = useState(false);
+  const [catalogHits, setCatalogHits] = useState<CatalogSearchHit[] | null>(null);
+  const [searchingCatalog, setSearchingCatalog] = useState(false);
   const [scan, setScan] = useState<{
     code: string;
     note: 'known' | 'found' | 'unknown' | 'offline';
@@ -187,6 +299,19 @@ function AddForm() {
       setScan({ code: next, note: 'offline', names: [] });
     } finally {
       setLooking(false);
+    }
+  };
+
+  const searchCatalog = async () => {
+    const q = form.name.trim();
+    if (q.length < 2) return;
+    setSearchingCatalog(true);
+    try {
+      setCatalogHits(await api.get<CatalogSearchHit[]>(`/catalog/search?q=${encodeURIComponent(q)}&lang=${locale().slice(0, 2)}`));
+    } catch {
+      setCatalogHits([]);
+    } finally {
+      setSearchingCatalog(false);
     }
   };
 
@@ -241,39 +366,7 @@ function AddForm() {
       {open && (
         <Sheet title={t('stock.add.title')} onClose={() => setOpen(false)}>
           <form onSubmit={submit} className="space-y-3">
-            <div className="min-w-0">
-              <span className="mb-1 block text-xs font-medium text-muted">{t('stock.barcode')}</span>
-              <div className="flex gap-2">
-                <Input
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-label={t('stock.barcode')}
-                  value={code}
-                  onChange={(e) => setCode(cleanCode(e.target.value))}
-                  onBlur={(e) => void lookup(e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' || !isCode(code)) return;
-                    e.preventDefault();
-                    void lookup(code);
-                  }}
-                  className="w-full"
-                />
-                {canScan() && (
-                  <Button aria-label={t('stock.scan.start')} title={t('stock.scan.start')} onClick={() => setCamera((c) => !c)}>
-                    <Barcode size={18} />
-                  </Button>
-                )}
-              </div>
-            </div>
-            {camera && (
-              <CameraScan
-                onCode={(c) => {
-                  setCamera(false);
-                  void lookup(c);
-                }}
-                onClose={() => setCamera(false)}
-              />
-            )}
+            <BarcodeField code={code} camera={camera} onCodeChange={setCode} onLookup={(c) => void lookup(c)} onToggleCamera={setCamera} />
             {looking && <p className="text-sm text-muted">{t('stock.scan.looking')}</p>}
             {scan && !looking && (
               <div role="status" className="space-y-1.5 text-sm text-muted">
@@ -297,17 +390,65 @@ function AddForm() {
               </div>
             )}
             <Field label={t('common.product')}>
-              <Input
-                required
-                autoFocus
-                list="product-names"
-                placeholder={t('common.product')}
-                aria-label={t('common.product')}
-                value={form.name}
-                onChange={(e) => set({ name: e.target.value })}
-                className="w-full"
-              />
+              <div className="flex gap-2">
+                <Input
+                  required
+                  autoFocus
+                  list={productListFor(form.name)}
+                  placeholder={t('common.product')}
+                  aria-label={t('common.product')}
+                  value={form.name}
+                  onChange={(e) => {
+                    set({ name: e.target.value });
+                    setCatalogHits(null);
+                  }}
+                  className="w-full"
+                />
+                <Button
+                  aria-label={t('stock.catalog.search')}
+                  title={t('stock.catalog.search')}
+                  disabled={searchingCatalog || form.name.trim().length < 2}
+                  onClick={() => void searchCatalog()}
+                >
+                  <MagnifyingGlass size={18} />
+                </Button>
+              </div>
             </Field>
+            {catalogHits && (
+              <div className="space-y-1.5 rounded-xl bg-surface-high/60 p-2.5 text-sm">
+                {catalogHits.length === 0 ? (
+                  <p className="text-muted">{t('stock.catalog.noHits')}</p>
+                ) : (
+                  <ul className="max-h-40 space-y-1 overflow-y-auto">
+                    {catalogHits.map((hit) => (
+                      <li key={hit.code}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCode(hit.code);
+                            set({
+                              name: hit.known?.productName ?? hit.name,
+                              ...(hit.packSize ? { packSize: String(hit.packSize.size), unit: hit.packSize.unit } : {}),
+                            });
+                            setCatalogHits(null);
+                          }}
+                          className="w-full cursor-pointer rounded-lg px-2 py-1 text-left hover:bg-ink/8"
+                        >
+                          <span className="font-medium">{hit.name}</span>
+                          {hit.brand && <span className="text-muted"> · {hit.brand}</span>}
+                          {hit.packSize && (
+                            <span className="text-muted">
+                              {' '}
+                              ({hit.packSize.size} {hit.packSize.unit})
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="min-w-0">
                 <span className="mb-1 block text-xs font-medium text-muted">{t('common.quantity')}</span>
@@ -452,14 +593,112 @@ function DateKindSelect({ value, onChange }: { value: string; onChange: (value: 
   );
 }
 
-function StockRow({ item }: { item: StockItem }) {
+/** Groups lots of the same product inside a location, keeping opened lots first and urgent expiries on top. */
+function groupStockByProduct(items: StockItem[]): StockItem[][] {
+  const byProduct = new Map<number, StockItem[]>();
+  for (const item of items) {
+    const bucket = byProduct.get(item.productId);
+    if (bucket) bucket.push(item);
+    else byProduct.set(item.productId, [item]);
+  }
+  const sortLots = (a: StockItem, b: StockItem) =>
+    Number(b.opened) - Number(a.opened) || (a.expiresOn ?? '9999').localeCompare(b.expiresOn ?? '9999') || a.id - b.id;
+  const groups = [...byProduct.values()].map((lots) => lots.sort(sortLots));
+  const earliest = (lots: StockItem[]) =>
+    lots.reduce((min, i) => ((i.expiresOn ?? '9999').localeCompare(min) < 0 ? (i.expiresOn ?? '9999') : min), '9999');
+  return groups.sort(
+    (a, b) =>
+      earliest(a).localeCompare(earliest(b)) ||
+      Number(b.some((i) => i.opened)) - Number(a.some((i) => i.opened)) ||
+      a[0]!.name.localeCompare(b[0]!.name),
+  );
+}
+
+/** Multiple lots of one product in the same location: one shared header, compact sub-rows. */
+function StockGroup({
+  items,
+  selecting,
+  selected,
+  onToggle,
+}: {
+  items: StockItem[];
+  selecting: boolean;
+  selected: Set<number>;
+  onToggle: (id: number) => void;
+}) {
+  const first = items[0]!;
+  const product = useProducts().data?.find((p) => p.id === first.productId);
+  const [productSheet, setProductSheet] = useState(false);
+  const sameUnit = items.every((i) => !i.approximate && i.unit === first.unit);
+  const totalQty = sameUnit ? Math.round(items.reduce((sum, i) => sum + i.quantity, 0) * 1000) / 1000 : null;
+  const hasOpened = items.some((i) => i.opened);
+  const sharedBrand = items.every((i) => i.brand === first.brand) ? first.brand : null;
+  const sharedPrice = !items.some((i) => i.paidPer) ? first.pricePer?.main : null;
+
+  return (
+    <li className="py-2 text-sm">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          {product ? (
+            <button
+              type="button"
+              onClick={() => setProductSheet(true)}
+              className="cursor-pointer text-left text-base font-medium wrap-break-word hover:text-accent hover:underline"
+            >
+              {first.name}
+            </button>
+          ) : (
+            <span className="text-base font-medium wrap-break-word">{first.name}</span>
+          )}
+          {sharedBrand && <span className="ml-1.5 text-xs font-normal text-muted">{sharedBrand}</span>}
+          {sharedPrice && <UnitPrice price={sharedPrice} className="ml-2 text-xs text-muted" />}
+        </div>
+        {totalQty !== null && (
+          <span className="shrink-0 text-xs font-medium text-muted tabular-nums">{formatQty(totalQty, first.unit)}</span>
+        )}
+      </div>
+      <ul className="mt-1 divide-y divide-line/60 pl-3">
+        {items.map((item) => (
+          <StockRow
+            key={item.id}
+            item={item}
+            grouped
+            hasOpenedSibling={hasOpened}
+            selecting={selecting}
+            selected={selected.has(item.id)}
+            onToggle={() => onToggle(item.id)}
+          />
+        ))}
+      </ul>
+      {productSheet && product && <ProductSheet key={product.id} product={product} onClose={() => setProductSheet(false)} />}
+    </li>
+  );
+}
+
+function StockRow({
+  item,
+  selecting,
+  selected,
+  onToggle,
+  grouped = false,
+  hasOpenedSibling = false,
+}: {
+  item: StockItem;
+  selecting: boolean;
+  selected: boolean;
+  onToggle: () => void;
+  grouped?: boolean;
+  hasOpenedSibling?: boolean;
+}) {
   const t = useT();
   const { run } = useAction();
   const days = item.expiresOn ? daysUntil(item.expiresOn) : null;
   const [editing, setEditing] = useState(false);
-  const [freezingPart, setFreezingPart] = useState(false);
+  const [freezing, setFreezing] = useState(false);
   const [opening, setOpening] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  const [productSheet, setProductSheet] = useState(false);
+  const product = useProducts().data?.find((p) => p.id === item.productId);
 
   const saveQuantity = (value: string) => {
     const quantity = parseQty(value);
@@ -467,7 +706,7 @@ function StockRow({ item }: { item: StockItem }) {
     void run(() => api.patch(`/stock/${item.id}`, { quantity }));
   };
 
-  const actions: { key: string; label: string; aria: string; run: () => void }[] = [
+  const actions: ActionItem[] = [
     { key: 'edit', label: t('stock.edit'), aria: t('stock.editTitle', { name: item.name }), run: () => setEditing(true) },
   ];
   if (item.opened && (item.packSize === null || item.quantity >= item.packSize - 1e-9))
@@ -489,18 +728,7 @@ function StockRow({ item }: { item: StockItem }) {
       key: 'freeze',
       label: t('stock.freeze'),
       aria: t('stock.freezeAria', { name: item.name }),
-      run: () => {
-        // A thawed line is only frozen again on purpose.
-        if (item.thawed && !window.confirm(t('stock.refreezeConfirm'))) return;
-        void run(() => api.post(`/stock/${item.id}/freeze`, item.thawed ? { refreeze: true } : {}));
-      },
-    });
-  if (!item.approximate && !item.frozen && !item.thawed && item.quantity > 0)
-    actions.push({
-      key: 'freezePart',
-      label: t('stock.freezePart'),
-      aria: t('stock.freezePartAria', { name: item.name }),
-      run: () => setFreezingPart(true),
+      run: () => setFreezing(true),
     });
   if (item.frozen || item.location === 'freezer')
     actions.push({
@@ -513,33 +741,68 @@ function StockRow({ item }: { item: StockItem }) {
     key: 'discard',
     label: t('stock.discard'),
     aria: t('stock.discardAria', { name: item.name }),
+    divider: true,
     run: () => setDiscarding(true),
   });
   actions.push({
     key: 'remove',
     label: t('stock.removeShort'),
     aria: t('stock.remove', { name: item.name }),
+    danger: true,
     run: () => void run(() => api.del(`/stock/${item.id}`)),
   });
 
+  const hasPackDetail = item.packCount !== null && item.packSize !== null;
+  const showSealedPackInline = grouped && !item.opened && hasPackDetail;
+
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 py-2 text-sm">
+    <li className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm ${grouped ? 'py-1.5' : 'py-2'}`}>
+      {selecting && (
+        <input type="checkbox" aria-label={item.name} checked={selected} onChange={onToggle} className="size-4 accent-(--accent)" />
+      )}
       {/* min-w keeps the name readable in a narrow column: the controls wrap to the next line instead of squeezing it. */}
-      <div className="flex min-w-32 flex-1 flex-wrap items-center gap-x-2">
-        <div className="font-medium order-1 text-base wrap-break-word">
-          {item.name}
-          {item.brand && <span className="ml-1.5 text-xs font-normal text-muted">{item.brand}</span>}
-        </div>
+      <div className="flex min-w-32 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {!grouped && (
+          <div className="order-1 text-base font-medium wrap-break-word">
+            {product ? (
+              <button
+                type="button"
+                onClick={() => setProductSheet(true)}
+                className="cursor-pointer text-left hover:text-accent hover:underline"
+              >
+                {item.name}
+              </button>
+            ) : (
+              item.name
+            )}
+            {item.brand && <span className="ml-1.5 text-xs font-normal text-muted">{item.brand}</span>}
+          </div>
+        )}
+        {item.opened && (
+          <span className={`${grouped ? 'order-1' : 'order-3 basis-full'} inline-flex items-center gap-1.5 text-xs text-accent-soft`}>
+            <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+            <span>{item.openedOn ? t('stock.openedBadge', { date: formatDate(item.openedOn) }) : t('stock.openedShort')}</span>
+            {!item.approximate && item.packSize !== null && item.packSize > 0 && (
+              <span className="text-muted tabular-nums">· {t('stock.ofPack', { pack: formatQty(item.packSize, item.unit) })}</span>
+            )}
+          </span>
+        )}
+        {showSealedPackInline && (
+          <span className="order-1 text-xs text-muted tabular-nums">
+            {item.packCount} × {formatQty(item.packSize!, item.unit)}
+          </span>
+        )}
+        {grouped && !item.opened && !showSealedPackInline && hasOpenedSibling && (
+          <span className="order-1 text-xs text-muted">{t('stock.sealedShort')}</span>
+        )}
+        {grouped && item.brand && <span className="order-1 text-xs text-muted">{item.brand}</span>}
         {item.note && <div className="order-3 basis-full text-xs text-muted">{item.note}</div>}
         {item.paidPer ? (
           <span className="order-3 basis-full text-xs text-muted">
             <UnitPrice price={item.paidPer.main} /> {t('price.paid')}
           </span>
         ) : (
-          item.pricePer && <UnitPrice price={item.pricePer.main} className="order-3 basis-full text-xs text-muted" />
-        )}
-        {item.opened && item.openedOn && (
-          <div className="order-3 basis-full text-xs text-accent">{t('stock.openedBadge', { date: formatDate(item.openedOn) })}</div>
+          !grouped && item.pricePer && <UnitPrice price={item.pricePer.main} className="order-3 basis-full text-xs text-muted" />
         )}
         {(item.frozenOn || item.thawedOn) && (
           <div className="order-3 basis-full text-xs text-accent">
@@ -548,9 +811,9 @@ function StockRow({ item }: { item: StockItem }) {
               : t('stock.thawedBadge', { date: formatDate(item.thawedOn as string) })}
           </div>
         )}
-        {item.packCount !== null && item.packSize !== null && (
+        {hasPackDetail && !showSealedPackInline && (
           <div className="order-3 basis-full text-xs text-muted">
-            {item.packCount} × {formatQty(item.packSize, item.unit)}
+            {item.packCount} × {formatQty(item.packSize!, item.unit)}
           </div>
         )}
         {item.expiresOn && days !== null && (
@@ -588,38 +851,29 @@ function StockRow({ item }: { item: StockItem }) {
             aria-label={t('stock.quantityOf', { name: item.name })}
             onBlur={(e) => saveQuantity(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-            className="h-9 w-16 rounded-b-none border-transparent border-b-control bg-transparent px-1 text-right text-base tabular-nums hover:border-b-muted focus:rounded-lg focus:bg-surface"
+            className="h-10 w-16 rounded-b-none border-transparent border-b-control bg-transparent px-1 text-right text-base tabular-nums hover:border-b-muted focus:rounded-lg focus:bg-surface sm:h-9"
           />
           <span className="w-8 text-muted">{item.unit === 'piece' ? '' : item.unit}</span>
         </>
       )}
-      {/* One "more" menu on every screen keeps each row to a single line. */}
-      <details className="no-chev relative">
-        <summary
-          aria-label={t('common.more')}
-          className="flex size-11 sm:size-9 cursor-pointer list-none items-center justify-center rounded-lg text-xl leading-none text-muted active:bg-ink/10 [&::-webkit-details-marker]:hidden"
-        >
-          ⋯
-        </summary>
-        <div className="absolute right-0 z-20 mt-1 w-48 rounded-2xl bg-surface-high p-1.5 shadow-lg">
-          {actions.map((a) => (
-            <button
-              key={a.key}
-              type="button"
-              aria-label={a.aria}
-              className={`flex h-11 w-full cursor-pointer items-center rounded-lg px-3 text-left text-sm active:bg-ink/10 ${a.key === 'remove' ? 'text-danger' : ''}`}
-              onClick={(e) => {
-                e.currentTarget.closest('details')?.removeAttribute('open');
-                a.run();
-              }}
-            >
-              {a.label}
-            </button>
-          ))}
-        </div>
-      </details>
-      {editing && <EditStock item={item} onClose={() => setEditing(false)} />}
-      {freezingPart && <FreezePart item={item} onClose={() => setFreezingPart(false)} />}
+      {/* One native popover menu on every screen keeps each row to a single line. */}
+      <ActionPopover label={t('common.more')} actions={actions} />
+      {editing && (
+        <EditStock
+          item={item}
+          onClose={() => setEditing(false)}
+          onOpenProduct={
+            product
+              ? () => {
+                  setEditing(false);
+                  setProductSheet(true);
+                }
+              : undefined
+          }
+        />
+      )}
+      {productSheet && product && <ProductSheet key={product.id} product={product} onClose={() => setProductSheet(false)} />}
+      {freezing && <FreezeLine item={item} onClose={() => setFreezing(false)} />}
       {opening && <OpenPack item={item} onClose={() => setOpening(false)} />}
       {discarding && (
         <DiscardLine item={item} defaultReason={days !== null && days < 0 ? 'expired' : 'spoiled'} onClose={() => setDiscarding(false)} />
@@ -702,24 +956,31 @@ function DiscardLine({ item, defaultReason, onClose }: { item: StockItem; defaul
   );
 }
 
-/** Freezes a part of a line (a part of the pack bought): the line is split, only that part gets the freezing date. */
-export function FreezePart({ item, onClose }: { item: StockItem; onClose: () => void }) {
+/** Freezes a whole line or part of it: prefilled with the full amount, lowering it splits the line. */
+export function FreezeLine({ item, onClose }: { item: StockItem; onClose: () => void }) {
   const t = useT();
   const { run, pending } = useAction();
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(String(item.quantity));
   const quantity = parseQty(amount);
-  const valid = quantity !== undefined && !Number.isNaN(quantity) && quantity > 0;
+  const valid = quantity !== undefined && !Number.isNaN(quantity) && quantity > 0 && quantity <= item.quantity + 1e-9;
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    await run(() => api.post(`/stock/${item.id}/freeze`, { quantity }));
+    const partial = quantity < item.quantity - 1e-9;
+    await run(() =>
+      api.post(`/stock/${item.id}/freeze`, {
+        ...(partial ? { quantity } : {}),
+        ...(item.thawed ? { refreeze: true } : {}),
+      }),
+    );
     onClose();
   };
   return (
-    <Sheet title={t('stock.freezePartTitle', { name: item.name })} onClose={onClose}>
+    <Sheet title={t('stock.freezeTitle', { name: item.name })} onClose={onClose}>
       <form onSubmit={submit} className="space-y-3">
-        <p className="text-sm text-muted">{t('stock.freezePartHelp', { total: formatQty(item.quantity, item.unit) })}</p>
-        <Field label={t('stock.freezePartQuantity', { unit: item.unit })}>
+        {item.thawed && <p className="rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">{t('stock.refreezeConfirm')}</p>}
+        <p className="text-sm text-muted">{t('stock.freezeHelp', { total: formatQty(item.quantity, item.unit) })}</p>
+        <Field label={t('stock.freezeQuantity', { unit: item.unit })}>
           <Input autoFocus inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} className="w-full" />
         </Field>
         <div className="flex justify-end gap-2">
@@ -732,8 +993,8 @@ export function FreezePart({ item, onClose }: { item: StockItem; onClose: () => 
   );
 }
 
-/** Where an item is kept, when it goes off and how many packs there are: what the list row does not let you change. */
-export function EditStock({ item, onClose }: { item: StockItem; onClose: () => void }) {
+/** Where a stock lot is kept, when it goes off, its note and pack count; product-wide settings live in ProductSheet. */
+export function EditStock({ item, onClose, onOpenProduct }: { item: StockItem; onClose: () => void; onOpenProduct?: () => void }) {
   const t = useT();
   const { run, pending } = useAction();
   const [location, setLocation] = useState<string>(item.location);
@@ -741,14 +1002,7 @@ export function EditStock({ item, onClose }: { item: StockItem; onClose: () => v
   const [openedOn, setOpenedOn] = useState(item.openedOn ?? '');
   const [dateKind, setDateKind] = useState<string>(item.dateKind ?? '');
   const [packs, setPacks] = useState(item.packCount === null ? '' : String(item.packCount));
-  const product = useProducts().data?.find((p) => p.id === item.productId);
-  const [shelfLife, setShelfLife] = useState<string | null>(null);
   const [note, setNote] = useState(item.note ?? '');
-  const [brand, setBrand] = useState<string | null>(null);
-  const [barcode, setBarcode] = useState<string | null>(null);
-  const [frozenDays, setFrozenDays] = useState<string | null>(null);
-  const [thawedDays, setThawedDays] = useState<string | null>(null);
-  const [minStock, setMinStock] = useState<string | null>(null);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -764,23 +1018,6 @@ export function EditStock({ item, onClose }: { item: StockItem; onClose: () => v
         ...(item.packCount !== null && count !== undefined && !Number.isNaN(count) ? { packCount: count } : {}),
       }),
     );
-    // What the product keeps for good (shelf life once opened, low-stock alert) applies to every line of it.
-    const change: Record<string, unknown> = {};
-    const days = shelfLife === null ? undefined : parseQty(shelfLife);
-    if (shelfLife !== null && (days === undefined || (!Number.isNaN(days) && days !== product?.openedShelfLifeDays)))
-      change.openedShelfLifeDays = days ?? null;
-    for (const [key, typed, saved] of [
-      ['frozenShelfLifeDays', frozenDays, product?.frozenShelfLifeDays],
-      ['thawedShelfLifeDays', thawedDays, product?.thawedShelfLifeDays],
-    ] as const) {
-      const n = typed === null ? undefined : parseQty(typed);
-      if (typed !== null && (n === undefined || (!Number.isNaN(n) && n !== saved))) change[key] = n ?? null;
-    }
-    if (brand !== null && brand.trim() !== (product?.brand ?? '')) change.brand = brand.trim() || null;
-    if (barcode !== null && barcode.trim() !== (product?.barcode ?? '')) change.barcode = barcode.trim() || null;
-    const min = minStock === null ? undefined : parseQty(minStock);
-    if (minStock !== null && (min === undefined || (!Number.isNaN(min) && min !== product?.minStock))) change.minStock = min ?? null;
-    if (Object.keys(change).length > 0) await run(() => api.patch(`/products/${item.productId}`, change));
     onClose();
   };
 
@@ -829,74 +1066,75 @@ export function EditStock({ item, onClose }: { item: StockItem; onClose: () => v
             />
           </Field>
         )}
-        {product && (
-          <fieldset className="space-y-3 rounded-2xl bg-surface-high/60 p-3.5">
-            <legend className="px-1 text-xs font-medium text-muted">{t('stock.editProduct', { name: item.name })}</legend>
-            <Field label={t('stock.shelfLifeLabel')}>
-              <Input
-                inputMode="numeric"
-                aria-label={t('stock.shelfLifeAria', { name: item.name })}
-                value={shelfLife ?? product.openedShelfLifeDays ?? ''}
-                onChange={(e) => setShelfLife(e.target.value)}
-                className="w-full"
-              />
-            </Field>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('stock.brand')}>
-                <Input
-                  aria-label={t('stock.brand')}
-                  value={brand ?? product.brand ?? ''}
-                  onChange={(e) => setBrand(e.target.value)}
-                  className="w-full"
-                />
-              </Field>
-              <Field label={t('stock.barcode')}>
-                <Input
-                  inputMode="numeric"
-                  aria-label={t('stock.barcode')}
-                  value={barcode ?? product.barcode ?? ''}
-                  onChange={(e) => setBarcode(e.target.value)}
-                  className="w-full"
-                />
-              </Field>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field label={t('stock.frozenLifeLabel')}>
-                <Input
-                  inputMode="numeric"
-                  aria-label={t('stock.frozenLifeAria', { name: item.name })}
-                  value={frozenDays ?? product.frozenShelfLifeDays ?? ''}
-                  onChange={(e) => setFrozenDays(e.target.value)}
-                  className="w-full"
-                />
-              </Field>
-              <Field label={t('stock.thawedLifeLabel')}>
-                <Input
-                  inputMode="numeric"
-                  aria-label={t('stock.thawedLifeAria', { name: item.name })}
-                  value={thawedDays ?? product.thawedShelfLifeDays ?? ''}
-                  onChange={(e) => setThawedDays(e.target.value)}
-                  className="w-full"
-                />
-              </Field>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted">{t('price.history')}</p>
-              <PriceHistoryView productId={item.productId} />
-            </div>
-            <Field label={`${t('stock.minLabel')} (${item.unit === 'piece' ? '#' : item.unit})`}>
-              <Input
-                inputMode="decimal"
-                aria-label={t('stock.minFor', { name: item.name })}
-                value={minStock ?? product.minStock ?? ''}
-                onChange={(e) => setMinStock(e.target.value)}
-                className="w-full"
-              />
-            </Field>
-          </fieldset>
-        )}
         <Button type="submit" variant="primary" disabled={pending} className="h-12 w-full text-base sm:h-12">
           {t('common.save')}
+        </Button>
+      </form>
+      {onOpenProduct && (
+        <div className="mt-4 border-t border-line pt-4">
+          <Button variant="ghost" className="w-full justify-between" onClick={onOpenProduct}>
+            <span>{t('stock.productSheet', { name: item.name })}</span>
+            <span aria-hidden="true">→</span>
+          </Button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+/** Deducts a quantity of a product from stock in FEFO order (opened packs and soonest expiry first). */
+function ConsumeSheet({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const { run, pending } = useAction();
+  const [name, setName] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+  const { data: products = [] } = useProducts();
+  const known = products.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+  const qty = parseQty(quantity);
+  const valid = name.trim().length > 0 && qty !== undefined && !Number.isNaN(qty) && qty > 0;
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!valid) return;
+    const res = (await run(() =>
+      api.post<{ shortfall?: number; unit?: string }>('/stock/consume', {
+        name: name.trim(),
+        quantity: qty,
+        unit: unit.trim() || known?.defaultUnit || 'piece',
+      }),
+    )) as { shortfall?: number; unit?: string };
+    confirmation(
+      res?.shortfall && res.shortfall > 0
+        ? t('stock.consume.shortfall', { n: res.shortfall, unit: res.unit ?? '' })
+        : t('stock.consume.done'),
+    );
+    onClose();
+  };
+
+  return (
+    <Sheet title={t('stock.consume.title')} onClose={onClose}>
+      <form onSubmit={submit} className="space-y-3">
+        <p className="text-sm text-muted">{t('stock.consume.help')}</p>
+        <Field label={t('common.product')}>
+          <Input required autoFocus list={productListFor(name)} value={name} onChange={(e) => setName(e.target.value)} className="w-full" />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label={t('common.quantity')}>
+            <Input required inputMode="decimal" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="w-full" />
+          </Field>
+          <Field label={t('common.unit')}>
+            <Input
+              list="unit-names"
+              placeholder={known?.defaultUnit ?? ''}
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              className="w-full"
+            />
+          </Field>
+        </div>
+        <Button type="submit" variant="primary" disabled={!valid || pending} className="h-12 w-full text-base sm:h-12">
+          {t('stock.consume.submit')}
         </Button>
       </form>
     </Sheet>
@@ -907,19 +1145,41 @@ export function EditStock({ item, onClose }: { item: StockItem; onClose: () => v
 function WasteCard() {
   const t = useT();
   const currency = useCurrency();
-  const { data } = useQuery({ queryKey: ['waste'], queryFn: () => api.get<WasteSummary>('/waste') });
+  const now = today();
+  const presets = {
+    '30': { from: addDays(now, -30), to: now },
+    '90': { from: addDays(now, -90), to: now },
+    year: { from: `${now.slice(0, 4)}-01-01`, to: now },
+  };
+  const [preset, setPreset] = useState<keyof typeof presets>('30');
+  const { from, to } = presets[preset];
+  const { data } = useQuery({
+    queryKey: ['waste', from, to],
+    queryFn: () => api.get<WasteSummary>(preset === '30' ? '/waste' : `/waste?from=${from}&to=${to}`),
+  });
   if (!data) return null;
   return (
-    <Card title={t('waste.title')}>
+    <Card
+      title={t('waste.title')}
+      actions={
+        <div className="flex flex-wrap gap-1">
+          {(Object.keys(presets) as (keyof typeof presets)[]).map((key) => (
+            <Button key={key} variant={key === preset ? 'active' : 'secondary'} compact onClick={() => setPreset(key)}>
+              {t(`waste.range.${key}` as MessageKey)}
+            </Button>
+          ))}
+        </div>
+      }
+    >
       <p className="mb-2 text-sm text-muted">{t('waste.help')}</p>
       {data.itemsThrownAway === 0 ? (
         <Empty>{t('waste.empty')}</Empty>
       ) : (
-        <>
+        <div className="space-y-3">
           <p className="text-sm font-medium">
             {t('waste.total', { n: data.itemsThrownAway, cost: formatMoney(data.totalCostCents, currency) })}
           </p>
-          <ul className="mt-2 flex flex-wrap gap-2 text-sm">
+          <ul className="flex flex-wrap gap-2 text-sm">
             {data.byProduct.slice(0, 8).map((p) => (
               <li key={p.name + p.unit}>
                 <Badge tone="warn">
@@ -928,65 +1188,37 @@ function WasteCard() {
               </li>
             ))}
           </ul>
-        </>
+          {data.byReason && data.byReason.length > 0 && (
+            <div>
+              <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">{t('waste.byReason')}</h3>
+              <ul className="flex flex-wrap gap-2 text-xs">
+                {data.byReason.map((r) => (
+                  <li key={r.reason}>
+                    <Badge>
+                      {t(`stock.discardReason.${r.reason}` as MessageKey)} ({r.count} · {formatMoney(r.costCents, currency)})
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {data.byMonth && data.byMonth.length > 1 && (
+            <div>
+              <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted uppercase">{t('waste.byMonth')}</h3>
+              <ul className="space-y-1 text-xs">
+                {data.byMonth.map((m) => (
+                  <li key={m.month} className="flex justify-between gap-2">
+                    <span>{formatMonth(m.month)}</span>
+                    <span className="tabular-nums">
+                      {m.count} · {formatMoney(m.costCents, currency)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
       )}
     </Card>
-  );
-}
-
-/**
- * Per-product settings: search any product and open its unified sheet (thresholds, staple, shelf life, conversions,
- * drained weight, brand, barcodes, aliases and price).
- */
-function Thresholds({ products }: { products: Product[] }) {
-  const t = useT();
-  const [search, setSearch] = useState('');
-  const [editing, setEditing] = useState<number | null>(null);
-  if (products.length === 0) return null;
-
-  const q = search.trim().toLowerCase();
-  const matches = products.filter((p) => !q || p.name.toLowerCase().includes(q) || p.aliases.some((a) => a.toLowerCase().includes(q)));
-  const edited = editing !== null ? (products.find((p) => p.id === editing) ?? null) : null;
-
-  return (
-    <Accordion summary={t('stock.settings.title')}>
-      {edited && <ProductSheet key={edited.id} product={edited} onClose={() => setEditing(null)} />}
-      <p className="mt-2 text-sm text-muted">{t('stock.settings.help')}</p>
-      <Input
-        type="search"
-        placeholder={t('products.search')}
-        aria-label={t('products.search')}
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className="mt-3 w-full"
-      />
-      {matches.length === 0 ? (
-        <Empty>{t('products.none')}</Empty>
-      ) : (
-        <ul className="mt-3 max-h-96 divide-y divide-line overflow-y-auto text-sm">
-          {matches.slice(0, 100).map((p) => (
-            <li key={p.id} className="flex items-center justify-between gap-3 py-2">
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="truncate font-medium">{p.name}</span>
-                  {p.isStaple && <Badge>{t('products.staple')}</Badge>}
-                  {p.minStock !== null && (
-                    <Badge tone="muted">
-                      {t('products.minStock')}: {formatQty(p.minStock, p.defaultUnit)}
-                    </Badge>
-                  )}
-                </div>
-                {p.aliases.length > 0 && (
-                  <div className="truncate text-xs text-muted">{t('stock.aliases', { names: p.aliases.join(', ') })}</div>
-                )}
-              </div>
-              <Button compact onClick={() => setEditing(p.id)}>
-                {t('stock.edit')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Accordion>
   );
 }

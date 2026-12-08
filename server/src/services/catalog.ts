@@ -46,7 +46,8 @@ const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : nul
 export function toHit(raw: RawProduct | null | undefined, lang?: string): CatalogHit | null {
   if (!raw) return null;
   const code = normalizeGtin(String(raw.code ?? ''));
-  const name = (lang && text(raw[`product_name_${lang}`])) || text(raw.product_name);
+  const fallbackName = Object.entries(raw).find(([k, v]) => k.startsWith('product_name_') && text(v))?.[1];
+  const name = (lang && text(raw[`product_name_${lang}`])) || text(raw.product_name) || text(fallbackName);
   if (!code || !name) return null;
   const generic = (lang && text(raw[`generic_name_${lang}`])) || text(raw.generic_name);
   const list = Array.isArray(raw.brands) ? raw.brands : typeof raw.brands === 'string' ? raw.brands.split(',') : [];
@@ -170,13 +171,14 @@ export function createCatalogService(household: number, products: ProductService
 
   const svc = {
     /** One item by barcode: what we already know, else the catalogue's answer and the products it could belong to. */
-    async product(code: string, lang?: string) {
+    async product(code: string, lang?: string, refresh = false) {
       const gtin = normalizeGtin(code);
       if (!gtin) throw new ValidationError('Expected a barcode (digits only)');
       const known = knownAs(gtin);
-      if (known) return { code: gtin, known, hit: null as CatalogHit | null, suggestions: [] as { id: number; name: string }[] };
+      if (known && !refresh)
+        return { code: gtin, known, hit: null as CatalogHit | null, suggestions: [] as { id: number; name: string }[] };
       const hit = await client.product(gtin, lang);
-      return { code: gtin, known: null, hit, suggestions: hit ? matches(hit) : [] };
+      return { code: gtin, known, hit, suggestions: hit ? matches(hit) : [] };
     },
 
     /** Candidates for a name, each marked with the product the household already ties its code to, if any. */
@@ -225,6 +227,8 @@ export function createCatalogService(household: number, products: ProductService
           unit: hit?.packSize?.unit ?? null,
           label: hit?.name ?? null,
         });
+        // Shopping buys the pack as it is sold: six pots of 125 g are one 750 g format.
+        if (hit?.packSize) products.fillFormat(id, hit.packSize.size * hit.packSize.count, hit.packSize.unit);
         products.ensureAlias(id, hit?.name);
         products.ensureAlias(id, hit?.genericName);
         product = { id, name: target.name };

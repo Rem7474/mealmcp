@@ -7,18 +7,38 @@ import type { PriceHistory, PriceOverview, PricePer, Product } from '../types';
 import { Select } from '../ui';
 import { fetchMe, meKey } from './AuthPage';
 
-export const AISLES: readonly string[] = ['produce', 'dairy', 'meat_fish', 'bakery', 'pantry', 'frozen', 'drinks', 'household', 'other'];
+export const AISLES: readonly string[] = [
+  'produce',
+  'dairy',
+  'meat_fish',
+  'bakery',
+  'pantry',
+  'frozen',
+  'drinks',
+  'household',
+  'hygiene',
+  'baby',
+  'pets',
+  'home',
+  'other',
+];
+
+export const NON_FOOD_AISLES: readonly string[] = ['household', 'hygiene', 'baby', 'pets', 'home'];
 
 export const useProducts = () => useQuery({ queryKey: ['products'], queryFn: () => api.get<Product[]>('/products') });
 
-/** Autocomplete source for product-name inputs: use with `list="product-names"`. */
-export function ProductDatalist() {
+/** Only attach the product datalist once 3+ characters are typed, so tapping an empty field on phones does not pop open a huge list over the keyboard. */
+export const productListFor = (value: string) => (value.trim().length >= 3 ? 'product-names' : undefined);
+
+/** Autocomplete source for product-name inputs: use with `list={productListFor(value)}`. */
+export function ProductDatalist({ foodOnly = false }: { foodOnly?: boolean } = {}) {
   const t = useT();
   const { data = [] } = useProducts();
+  const items = foodOnly ? data.filter((p) => p.isFood !== false) : data;
   return (
     <>
       <datalist id="product-names">
-        {data.map((p) => (
+        {items.map((p) => (
           <option key={p.id} value={p.name} />
         ))}
       </datalist>

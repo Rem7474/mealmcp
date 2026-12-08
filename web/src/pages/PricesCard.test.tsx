@@ -22,6 +22,8 @@ const product = (id: number, name: string, extra: Partial<Product> = {}): Produc
   priceUnit: 'g',
   pricePer: { main: { cents: 1190, per: 'kg' }, alt: null },
   isStaple: false,
+  isFood: true,
+  trackStock: true,
   gramsPerPiece: null,
   gramsPerMl: null,
   suggestedCategory: null,

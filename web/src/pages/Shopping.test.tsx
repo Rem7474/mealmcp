@@ -19,6 +19,8 @@ const item = (id: number, name: string, extra: Partial<ShoppingItem> = {}): Shop
   productId: id,
   name,
   category: null,
+  isFood: true,
+  trackStock: true,
   quantity: 1,
   unit: 'kg',
   checked: false,
@@ -33,6 +35,7 @@ const item = (id: number, name: string, extra: Partial<ShoppingItem> = {}): Shop
   storeIn: 'pantry',
   pricePer: null,
   meals: [],
+  restockOnly: false,
   season: null,
   seasonAlternatives: [],
   ...extra,
@@ -166,12 +169,17 @@ describe('Shopping list', () => {
     const { calls } = shoppingApi([], { 'POST /shopping': { status: 200, body: {} } });
     renderApp(<Shopping />);
     expect(await screen.findByText('The list is empty.')).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('combobox', { name: 'Item' }), 'Flour');
+    const itemInput = screen.getByLabelText('Item');
+    expect(itemInput).not.toHaveAttribute('list');
+    await userEvent.type(itemInput, 'Fl');
+    expect(itemInput).not.toHaveAttribute('list');
+    await userEvent.type(itemInput, 'our');
+    expect(itemInput).toHaveAttribute('list', 'product-names');
     await userEvent.type(screen.getByRole('textbox', { name: 'Quantity' }), '1,5');
     await userEvent.type(screen.getByRole('combobox', { name: 'Unit' }), 'kg');
     await userEvent.click(screen.getByRole('button', { name: 'Add' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ name: 'Flour', quantity: 1.5, unit: 'kg' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Item' })).toHaveValue(''));
+    await waitFor(() => expect(screen.getByLabelText('Item')).toHaveValue(''));
   });
 
   it('ticks a line, corrects its quantity and its price', async () => {
@@ -250,13 +258,37 @@ describe('Shopping list', () => {
     }
   });
 
-  it('generates the list for the chosen days', async () => {
+  it('generates the list for the chosen days from the generate sheet', async () => {
     const { calls } = shoppingApi([], { 'POST /shopping/generate': { status: 200, body: {} } });
     renderApp(<Shopping />);
     await screen.findByText('The list is empty.');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Include low-stock products' }));
     await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Include low-stock products' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Generate' }).at(-1)!);
     await waitFor(() => expect(calls.find((c) => c.path === '/shopping/generate')?.body).toMatchObject({ includeLowStock: false }));
+  });
+
+  it('says what shopping cannot solve before closing the generate sheet', async () => {
+    const short = { mealId: 1, meal: 'Mash', date: '2026-11-02', productId: 1, ingredient: 'Sweet potato', missing: 50, unit: 'g' };
+    const { calls } = shoppingApi([], {
+      'POST /shopping/generate': { status: 200, body: { items: [], notCoverable: [short], expiryWarnings: [] } },
+    });
+    renderApp(<Shopping />);
+    await screen.findByText('The list is empty.');
+    await userEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    await userEvent.type(screen.getByLabelText('Shopping day (optional)'), '2026-11-02');
+    await userEvent.click(screen.getAllByRole('button', { name: 'Generate' }).at(-1)!);
+    expect(await screen.findByText('Missing before you can shop')).toBeInTheDocument();
+    expect(screen.getByText(/Mash: Sweet potato/)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/shopping/generate')?.body).toMatchObject({ shoppingDate: '2026-11-02' });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1)!);
+    expect(screen.queryByText('Missing before you can shop')).toBeNull();
+  });
+
+  it('labels the lines that are only there to restock', async () => {
+    shoppingApi([item(1, 'Rice', { source: 'plan', restockOnly: true })]);
+    renderApp(<Shopping />);
+    expect((await screen.findAllByText('Restock')).length).toBeGreaterThan(0);
   });
 
   it('shows the budget left once the list is bought', async () => {
@@ -267,5 +299,161 @@ describe('Shopping list', () => {
     expect(await screen.findByText('Budget left after')).toBeInTheDocument();
     expect(screen.getAllByText(/75\.00/).length).toBeGreaterThan(0);
     expect(screen.getByText('(1 item without a price)')).toBeInTheDocument();
+  });
+
+  it('adds a non-food item when the toggle is active, filters by food/non-food, and hides storage for untracked items', async () => {
+    const { calls } = shoppingApi(
+      [
+        item(1, 'Butter', { isFood: true, trackStock: true, storeIn: 'fridge' }),
+        item(2, 'Toothpaste', { category: 'hygiene', isFood: false, trackStock: false, storeIn: null, checked: true }),
+      ],
+      {
+        'POST /shopping': {
+          status: 201,
+          body: item(3, 'AA Batteries', { category: 'home', isFood: false, trackStock: false, storeIn: null }),
+        },
+      },
+    );
+    renderApp(<Shopping />);
+    expect(await screen.findByText('Toothpaste')).toBeInTheDocument();
+    // Checked non-food item has no kitchen storage selector, and completion card adapts when only non-food items are checked.
+    expect(screen.queryByLabelText('Put Toothpaste away in')).toBeNull();
+    expect(screen.getByText('Finish 1 non-food item')).toBeInTheDocument();
+
+    // Filter to non-food only.
+    const filterGroup = screen.getByRole('group', { name: 'Filter' });
+    await userEvent.click(within(filterGroup).getByRole('button', { name: 'Non-food' }));
+    expect(screen.queryByText('Butter')).toBeNull();
+    expect(screen.getByText('Toothpaste')).toBeInTheDocument();
+
+    // Add a new item with the non-food checkbox ticked, then verify it resets after submit.
+    await userEvent.type(screen.getByPlaceholderText('Item'), 'AA Batteries');
+    const nonFoodCheckbox = screen.getByRole('checkbox', { name: 'Non-food' });
+    await userEvent.click(nonFoodCheckbox);
+    expect(screen.getByText('Not added to kitchen stock when you finish shopping')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/shopping')?.body).toMatchObject({
+        name: 'AA Batteries',
+        nonFood: true,
+      }),
+    );
+    await waitFor(() => expect(nonFoodCheckbox).not.toBeChecked());
+  });
+
+  it('scans a barcode to tick off a matching shopping item with its price, or adds an extra item to the basket', async () => {
+    const { calls } = shoppingApi([item(1, 'Tomato sauce', { productId: 3, quantity: 400, unit: 'g' })], {
+      'GET /catalog/products/3017620422003?lang=en': {
+        status: 200,
+        body: {
+          code: '3017620422003',
+          known: null,
+          hit: {
+            code: '3017620422003',
+            name: 'Tomato sauce',
+            genericName: null,
+            brand: 'Panzani',
+            brands: 'Panzani',
+            packSize: { size: 400, unit: 'g', count: 1 },
+          },
+          suggestions: [],
+        },
+      },
+      'GET /catalog/products/3228857000166?lang=en': {
+        status: 200,
+        body: {
+          code: '3228857000166',
+          known: null,
+          hit: {
+            code: '3228857000166',
+            name: 'Brioche',
+            genericName: null,
+            brand: 'Harry’s',
+            brands: 'Harry’s',
+            packSize: { size: 500, unit: 'g', count: 1 },
+          },
+          suggestions: [],
+        },
+      },
+      'PATCH /shopping/1': { status: 200, body: {} },
+      'PATCH /products/3': { status: 200, body: {} },
+      'POST /shopping': { status: 201, body: item(9, 'Brioche', { productId: 9, quantity: 500, unit: 'g' }) },
+      'PATCH /shopping/9': { status: 200, body: {} },
+      'PATCH /products/9': { status: 200, body: {} },
+    });
+
+    renderApp(<Shopping />);
+    expect(await screen.findByText('Tomato sauce')).toBeInTheDocument();
+
+    // Open the scan sheet from the mobile FAB / desktop header.
+    await userEvent.click(screen.getAllByRole('button', { name: /Scan/ })[0]!);
+    const barcode = screen.getByLabelText('Barcode');
+    await userEvent.type(barcode, '3017620422003{Enter}');
+    expect(await screen.findByText('On your list: Tomato sauce')).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('0.00'), '2,15');
+    await userEvent.click(screen.getByRole('button', { name: 'Put in basket' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path === '/shopping/1')?.body).toEqual({ checked: true, price: 2.15 }),
+    );
+    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/3')?.body).toEqual({ barcode: '3017620422003' });
+
+    // Scan an extra item not on the list: adds it and ticks it off straight into the basket.
+    await userEvent.type(screen.getByLabelText('Barcode'), '3228857000166{Enter}');
+    expect(await screen.findByText(/Found in the catalogue: Brioche/)).toBeInTheDocument();
+    await userEvent.type(screen.getByPlaceholderText('0.00'), '3,40');
+    await userEvent.click(screen.getByRole('button', { name: 'Add to basket' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/shopping')?.body).toEqual({
+        name: 'Brioche',
+        quantity: 500,
+        unit: 'g',
+      }),
+    );
+    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/shopping/9')?.body).toEqual({ checked: true, price: 3.4 });
+  });
+});
+
+describe('Shopping estimated pack size', () => {
+  it('marks the line and opens the product sheet, where one save confirms the size', async () => {
+    const { calls } = shoppingApi(
+      [item(1, 'Butter', { quantity: 250, unit: 'g', source: 'plan', packSize: 250, packs: 1, packEstimated: true })],
+      {
+        'GET /products': {
+          status: 200,
+          body: [
+            {
+              id: 1,
+              name: 'Butter',
+              category: 'dairy',
+              defaultUnit: 'g',
+              aliases: [],
+              barcodes: [],
+              isStaple: false,
+              isFood: true,
+              trackStock: true,
+              minStock: null,
+              openedShelfLifeDays: null,
+              frozenShelfLifeDays: null,
+              thawedShelfLifeDays: null,
+              gramsPerPiece: null,
+              gramsPerMl: null,
+              drainedRatio: null,
+            },
+          ],
+        },
+        'PATCH /products/1': { status: 200, body: {} },
+      },
+    );
+    renderApp(<Shopping />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Give the real pack size of Butter' }));
+    expect(await screen.findByLabelText(/Usual pack size/)).toHaveValue('250');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/1')?.body).toMatchObject({
+        buyPack: { size: 250, unit: 'g' },
+      }),
+    );
   });
 });

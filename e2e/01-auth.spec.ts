@@ -17,6 +17,7 @@ test('registers the first owner, updates profile, signs out and signs back in', 
 
   // Edit profile display name in Account.
   await page.goto('/#account');
+  await page.getByRole('tab', { name: 'Security' }).click();
   const nameInput = page.getByLabel('Name', { exact: true });
   await expect(nameInput).toBeVisible();
   await nameInput.fill('Alice Martin');
@@ -32,5 +33,6 @@ test('registers the first owner, updates profile, signs out and signs back in', 
   await page.getByRole('button', { name: 'Sign in' }).click();
 
   await page.goto('/#account');
+  await page.getByRole('tab', { name: 'Security' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Alice Martin');
 });

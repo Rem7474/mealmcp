@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockApi, renderApp } from '../test/utils';
 import type { StockItem } from '../types';
-import { EditStock, FreezePart, Stock } from './Stock';
+import { EditStock, FreezeLine, Stock } from './Stock';
 
 beforeEach(() => {
   try {
@@ -80,104 +80,16 @@ describe('EditStock date kind', () => {
   });
 });
 
-describe('EditStock freezer shelf life', () => {
-  it('saves the product freezer and thawed shelf life', async () => {
-    const product = {
-      id: 3,
-      name: 'Tomato sauce',
-      openedShelfLifeDays: null,
-      frozenShelfLifeDays: null,
-      thawedShelfLifeDays: null,
-      minStock: null,
-    };
-    const { calls } = mockApi({
-      'GET /products': { status: 200, body: [product] },
-      'GET /products/3/prices': {
-        status: 200,
-        body: { productId: 3, name: 'Tomato sauce', per: null, count: 0, byStore: [], observations: [] },
-      },
-      'PATCH /stock/7': { status: 200, body: opened },
-      'PATCH /products/3': { status: 200, body: product },
-    });
-    renderApp(<EditStock item={opened} onClose={() => {}} />);
-    await userEvent.type(await screen.findByLabelText('Days Tomato sauce keeps frozen'), '60');
-    await userEvent.type(screen.getByLabelText('Days Tomato sauce keeps once thawed'), '3');
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/3')?.body).toEqual({
-      frozenShelfLifeDays: 60,
-      thawedShelfLifeDays: 3,
-    });
-  });
-});
-
-describe('EditStock note, brand and barcode', () => {
-  it('saves the line note and the product brand and barcode', async () => {
-    const product = { id: 3, name: 'Tomato sauce', openedShelfLifeDays: null, brand: null, barcode: null, minStock: null };
-    const { calls } = mockApi({
-      'GET /products': { status: 200, body: [product] },
-      'GET /products/3/prices': {
-        status: 200,
-        body: { productId: 3, name: 'Tomato sauce', per: null, count: 0, byStore: [], observations: [] },
-      },
-      'PATCH /stock/7': { status: 200, body: opened },
-      'PATCH /products/3': { status: 200, body: product },
-    });
-    renderApp(<EditStock item={opened} onClose={() => {}} />);
-    await userEvent.type(await screen.findByLabelText('Brand'), 'Panzani');
-    await userEvent.type(screen.getByLabelText('Barcode'), '3038350000000');
+describe('EditStock note and product sheet link', () => {
+  it('saves the line note and exposes a link to open the product sheet', async () => {
+    const { calls } = script();
+    const openProduct = vi.fn();
+    renderApp(<EditStock item={opened} onClose={() => {}} onOpenProduct={openProduct} />);
     await userEvent.type(screen.getByLabelText('Note'), 'for Sunday');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(calls.find((c) => c.method === 'PATCH' && c.path === '/stock/7')?.body).toEqual({ location: 'fridge', note: 'for Sunday' });
-    expect(calls.find((c) => c.method === 'PATCH' && c.path === '/products/3')?.body).toEqual({
-      brand: 'Panzani',
-      barcode: '3038350000000',
-    });
-  });
-});
-
-describe('EditStock price history', () => {
-  it('shows the unit price history of the product', async () => {
-    const product = { id: 3, name: 'Tomato sauce', openedShelfLifeDays: null, minStock: null };
-    mockApi({
-      'GET /products': { status: 200, body: [product] },
-      'GET /products/3/prices': {
-        status: 200,
-        body: {
-          productId: 3,
-          name: 'Tomato sauce',
-          per: 'kg',
-          latestCents: 220,
-          averageCents: 180,
-          minCents: 120,
-          maxCents: 220,
-          trend: 'up',
-          count: 3,
-          alternative: null,
-          byStore: [
-            { store: 'Leclerc', latestCents: 120, averageCents: 120, count: 1 },
-            { store: 'Market', latestCents: 220, averageCents: 210, count: 2 },
-          ],
-          observations: [{ id: 1, date: '2030-03-05', store: 'Market', source: 'receipt', cents: 220 }],
-        },
-      },
-    });
-    renderApp(<EditStock item={opened} onClose={() => {}} />);
-    expect(await screen.findByText('Rising')).toBeInTheDocument();
-    expect(screen.getByText('Price history')).toBeInTheDocument();
-    expect(screen.getByText('Leclerc')).toBeInTheDocument();
-    expect(screen.getAllByText(/2[.,]20.*\/ kg/).length).toBeGreaterThan(0);
-  });
-
-  it('says so when no price is known yet', async () => {
-    mockApi({
-      'GET /products': { status: 200, body: [{ id: 3, name: 'Tomato sauce', openedShelfLifeDays: null, minStock: null }] },
-      'GET /products/3/prices': {
-        status: 200,
-        body: { productId: 3, name: 'Tomato sauce', per: null, count: 0, byStore: [], observations: [] },
-      },
-    });
-    renderApp(<EditStock item={opened} onClose={() => {}} />);
-    expect(await screen.findByText(/No price yet/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Product sheet: Tomato sauce/ }));
+    expect(openProduct).toHaveBeenCalledOnce();
   });
 });
 
@@ -195,59 +107,28 @@ describe('Stock page loading', () => {
   });
 });
 
-describe('EditStock price follow-up', () => {
-  const history = (extra: object) => ({
-    status: 200,
-    body: {
-      productId: 3,
-      name: 'Tomato sauce',
-      per: 'kg',
-      latestCents: 300,
-      averageCents: 233,
-      minCents: 200,
-      maxCents: 300,
-      trend: 'up',
-      count: 3,
-      alternative: null,
-      byStore: [],
-      observations: [],
-      cheapestStore: null,
-      high: false,
-      freeform: null,
-      ...extra,
-    },
-  });
-  const open = () => renderApp(<EditStock item={opened} onClose={() => {}} />);
-  const products = { status: 200, body: [{ id: 3, name: 'Tomato sauce', openedShelfLifeDays: null, minStock: null }] };
-
-  it('names the cheapest shop and says when the latest price is high', async () => {
-    mockApi({ 'GET /products': products, 'GET /products/3/prices': history({ high: true, cheapestStore: 'Leclerc' }) });
-    open();
-    expect(await screen.findByText('Cheapest at Leclerc')).toBeInTheDocument();
-    expect(screen.getByText(/Well above its usual price/)).toBeInTheDocument();
-  });
-
-  it('says a free-form unit cannot be compared instead of showing nothing', async () => {
-    mockApi({
-      'GET /products': products,
-      'GET /products/3/prices': history({ per: null, freeform: { unit: 'can', latestCents: 180, trend: 'up' } }),
-    });
-    open();
-    expect(await screen.findByText(/Followed as typed.*per can/)).toBeInTheDocument();
-    expect(screen.queryByText(/No price yet/)).toBeNull();
-  });
-});
-
-describe('FreezePart', () => {
-  it('sends the part to freeze, and only when it is a positive number', async () => {
+describe('FreezeLine', () => {
+  it('freezes the whole line by default when left at full quantity', async () => {
     const { calls } = mockApi({ 'POST /stock/7/freeze': { status: 200, body: {} } });
     let closed = false;
-    renderApp(<FreezePart item={{ ...opened, quantity: 1000, unit: 'g' }} onClose={() => (closed = true)} />);
-    const freeze = screen.getByRole('button', { name: 'Freeze' });
-    expect(freeze).toBeDisabled();
-    await userEvent.type(screen.getByLabelText('Quantity to freeze (g)'), '300');
-    await userEvent.click(freeze);
-    expect(calls).toEqual([{ method: 'POST', path: '/stock/7/freeze', body: { quantity: 300 } }]);
+    renderApp(<FreezeLine item={{ ...opened, quantity: 1000, unit: 'g' }} onClose={() => (closed = true)} />);
+    const input = screen.getByLabelText('Quantity to freeze (g)');
+    expect(input).toHaveValue('1000');
+    await userEvent.click(screen.getByRole('button', { name: 'Freeze' }));
+    expect(calls).toEqual([{ method: 'POST', path: '/stock/7/freeze', body: {} }]);
+    await vi.waitFor(() => expect(closed).toBe(true));
+  });
+
+  it('sends the partial quantity when lowered, and flags refreeze on a thawed line', async () => {
+    const { calls } = mockApi({ 'POST /stock/7/freeze': { status: 200, body: {} } });
+    let closed = false;
+    renderApp(<FreezeLine item={{ ...opened, quantity: 1000, unit: 'g', thawed: true }} onClose={() => (closed = true)} />);
+    expect(screen.getByText(/already thawed/)).toBeInTheDocument();
+    const input = screen.getByLabelText('Quantity to freeze (g)');
+    await userEvent.clear(input);
+    await userEvent.type(input, '300');
+    await userEvent.click(screen.getByRole('button', { name: 'Freeze' }));
+    expect(calls).toEqual([{ method: 'POST', path: '/stock/7/freeze', body: { quantity: 300, refreeze: true } }]);
     await vi.waitFor(() => expect(closed).toBe(true));
   });
 });
@@ -369,5 +250,154 @@ describe('Add to stock with a barcode', () => {
     await userEvent.click(screen.getByRole('button', { name: '200 g' }));
     expect(screen.getByLabelText('Pack size')).toHaveValue('200');
     expect(screen.getByLabelText('Barcode')).toHaveValue('3017620422003');
+  });
+});
+
+describe('Stock consume and waste summary', () => {
+  it('consumes a product in FEFO order and renders waste reasons', async () => {
+    const { calls } = mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: { user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' } },
+      },
+      'GET /stock': {
+        status: 200,
+        body: [
+          {
+            id: 10,
+            productId: 1,
+            name: 'Flour',
+            category: 'pantry',
+            brand: null,
+            unitPrice: null,
+            priceUnit: null,
+            pricePer: null,
+            paidPer: null,
+            quantity: 1000,
+            unit: 'g',
+            location: 'pantry',
+            expiresOn: null,
+            addedOn: '2026-11-01',
+            approximate: false,
+            packSize: null,
+            packCount: null,
+            opened: false,
+            openedOn: null,
+            frozen: false,
+            frozenOn: null,
+            thawed: false,
+            thawedOn: null,
+            dateKind: null,
+            printedExpiresOn: null,
+            expiryState: 'ok',
+            note: null,
+          },
+        ],
+      },
+      'GET /stock/alerts': { status: 200, body: { lowStock: [], opened: [], expiring: [], toDiscard: [] } },
+      'GET /products': { status: 200, body: [{ id: 1, name: 'Flour', defaultUnit: 'g', aliases: [], barcodes: [] }] },
+      'GET /waste': {
+        status: 200,
+        body: {
+          from: '2026-11-01',
+          to: '2026-12-01',
+          totalCostCents: 350,
+          itemsThrownAway: 2,
+          unpricedItems: 0,
+          byProduct: [{ name: 'Milk', unit: 'ml', quantity: 500, costCents: 150, times: 1 }],
+          byReason: [{ reason: 'expired', count: 2, costCents: 350 }],
+          byMonth: [{ month: '2026-11', count: 2, costCents: 350 }],
+        },
+      },
+      'POST /stock/consume': { status: 200, body: { shortfall: 0, unit: 'g' } },
+    });
+
+    renderApp(<Stock />);
+    expect(await screen.findByText(/Expired \(2/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use from stock' }));
+    await userEvent.type(screen.getByLabelText('Product'), 'Flour');
+    await userEvent.type(screen.getByLabelText('Quantity'), '250');
+    await userEvent.click(screen.getByRole('button', { name: 'Deduct' }));
+
+    const consume = calls.find((c) => c.method === 'POST' && c.path === '/stock/consume');
+    expect(consume?.body).toEqual({ name: 'Flour', quantity: 250, unit: 'g' });
+  });
+
+  it('groups opened and sealed lots of the same product with opened first, total, and compact actions', async () => {
+    const base = {
+      productId: 5,
+      name: 'Crème liquide',
+      category: 'dairy',
+      brand: null,
+      unitPrice: 0.435,
+      priceUnit: 'ml',
+      pricePer: { main: { cents: 435, per: 'l' }, alt: null },
+      paidPer: null,
+      unit: 'ml',
+      location: 'fridge',
+      expiresOn: null,
+      addedOn: '2026-11-20',
+      approximate: false,
+      frozen: false,
+      frozenOn: null,
+      thawed: false,
+      thawedOn: null,
+      dateKind: null,
+      printedExpiresOn: null,
+      expiryState: 'none',
+      note: null,
+    };
+    mockApi({
+      'GET /auth/me': {
+        status: 200,
+        body: { user: { id: 1, email: 'a@b.c', name: 'A', role: 'owner', householdId: 1, householdName: 'H', currency: 'EUR' } },
+      },
+      'GET /stock': {
+        status: 200,
+        body: [
+          { ...base, id: 1, quantity: 200, packSize: 200, packCount: 1, opened: false, openedOn: null },
+          { ...base, id: 2, quantity: 120, packSize: 200, packCount: null, opened: true, openedOn: '2026-11-24' },
+        ],
+      },
+      'GET /stock/alerts': { status: 200, body: { lowStock: [], opened: [], expiring: [], toDiscard: [] } },
+      'GET /products': { status: 200, body: [{ id: 5, name: 'Crème liquide', defaultUnit: 'ml', aliases: [], barcodes: [] }] },
+      'GET /waste': {
+        status: 200,
+        body: {
+          from: '2026-11-01',
+          to: '2026-12-01',
+          totalCostCents: 0,
+          itemsThrownAway: 0,
+          unpricedItems: 0,
+          byProduct: [],
+          byReason: [],
+          byMonth: [],
+        },
+      },
+    });
+
+    renderApp(<Stock />);
+    // Product name appears once in the shared group header as a button, with combined total 320 ml.
+    expect(await screen.findAllByRole('button', { name: 'Crème liquide' })).toHaveLength(1);
+    expect(screen.getByText('320 ml')).toBeInTheDocument();
+    expect(screen.getByText(/of 200 ml/)).toBeInTheDocument();
+
+    // Opened lot appears before sealed lot in DOM order.
+    const openedLot = screen.getByText(/Opened /);
+    const sealedLot = screen.getByText('1 × 200 ml');
+    expect(openedLot.compareDocumentPosition(sealedLot) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Row actions do not duplicate product editing or split freeze into two items.
+    expect(screen.queryByRole('button', { name: 'Freeze part of Crème liquide', hidden: true })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Edit Crème liquide', hidden: true })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Freeze Crème liquide', hidden: true })).toHaveLength(2);
+
+    // Mobile location tabs let users focus on a single storage location.
+    const tabs = screen.getByRole('tablist', { name: 'Location' });
+    await userEvent.click(screen.getByRole('tab', { name: /Freezer/ }));
+    expect(tabs).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Crème liquide' })).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: /Fridge/ }));
+    expect(screen.getByRole('button', { name: 'Crème liquide' })).toBeInTheDocument();
   });
 });

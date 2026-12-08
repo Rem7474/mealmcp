@@ -146,8 +146,38 @@ describe('chat and JSON', () => {
     await expect(llm.json({ household: 1, model: 'm', messages: [] }, z.object({ n: z.number() }))).rejects.toThrow('usable answer');
   });
 
+  it('tries again after a passing failure, waiting as long as the server asks', async () => {
+    const waits: number[] = [];
+    const answers = [new Response('{}', { status: 503 }), new Response('{}', { status: 429, headers: { 'retry-after': '2' } })];
+    const f = (async () => answers.shift() ?? new Response(JSON.stringify(reply('ok').body))) as typeof fetch;
+    const llm = createLlmClient(config(), f, async (ms) => void waits.push(ms));
+    expect(await llm.chat({ household: 1, model: 'm', messages: [] })).toBe('ok');
+    expect(waits).toEqual([1000, 2000]);
+  });
+
+  it('gives up after three tries, and does not retry a refusal, a timeout or a long wait', async () => {
+    const tries = async (respond: () => Response) => {
+      let count = 0;
+      const f = (async () => {
+        count++;
+        return respond();
+      }) as typeof fetch;
+      const llm = createLlmClient(config(), f, async () => {});
+      await expect(llm.chat({ household: 1, model: 'm', messages: [] })).rejects.toThrow(AiError);
+      return count;
+    };
+    expect(await tries(() => new Response('{}', { status: 502 }))).toBe(3);
+    expect(await tries(() => new Response('{}', { status: 401 }))).toBe(1);
+    expect(await tries(() => new Response('{}', { status: 429, headers: { 'retry-after': '3600' } }))).toBe(1);
+    expect(
+      await tries(() => {
+        throw Object.assign(new Error('x'), { name: 'TimeoutError' });
+      }),
+    ).toBe(1);
+  });
+
   it('refuses an empty answer', async () => {
-    const llm = createLlmClient(config(), fake({ 'POST /v1/chat/completions': () => reply('  ') }).f);
+    const llm = createLlmClient(config(), fake({ 'POST /v1/chat/completions': () => reply('  ') }).f, async () => {});
     await expect(llm.chat({ household: 1, model: 'm', messages: [] })).rejects.toThrow('empty answer');
   });
 
@@ -177,5 +207,28 @@ describe('chat and JSON', () => {
     while (gates.length) gates.shift()?.();
     await Promise.all([a, b, c]);
     expect(peak).toBe(2);
+  });
+
+  it('normalizes Google Gemini model ids by stripping models/ and filtering non-chat models', async () => {
+    const { f, seen } = fake({
+      'GET /v1beta/openai/models': () => ({
+        body: {
+          data: [
+            { id: 'models/embedding-001' },
+            { id: 'models/imagen-3.0-generate-002' },
+            { id: 'models/gemini-3.8-live' },
+            { id: 'models/gemini-3.5-flash-lite' },
+            { id: 'models/gemini-flash-lite-latest' },
+            { id: 'models/gemini-2.5-flash-preview-tts' },
+          ],
+        },
+      }),
+      'POST /v1beta/openai/chat/completions': () => reply('ok'),
+    });
+    const llm = createLlmClient(config({ baseUrl: new URL('https://generativelanguage.googleapis.com/v1beta/openai') }), f);
+    expect(await llm.listIds()).toEqual(['gemini-flash-lite-latest', 'gemini-3.5-flash-lite']);
+    await llm.chat({ household: 1, model: 'models/gemini-flash-lite-latest', messages: [{ role: 'user', content: 'hi' }] });
+    const sent = JSON.parse(String(seen.find((c) => c.url.endsWith('/chat/completions'))?.init.body));
+    expect(sent.model).toBe('gemini-flash-lite-latest');
   });
 });

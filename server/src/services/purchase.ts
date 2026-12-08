@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
+import { isFoodProduct, tracksStock } from '../domain/categories.js';
 import { ValidationError } from '../domain/errors.js';
 import { fold } from '../domain/names.js';
 import { type ParsedLine, parseLine, splitLines } from '../domain/purchaseText.js';
@@ -55,9 +56,16 @@ export function createPurchaseService(
         }
         // A barcode nobody knows and no name to go with it: shown, but not kept unless the person names it.
         if (!product && !parsed.name) match = 'unknown';
+        const effectiveName = product?.name ?? parsed.name;
+        const candidate = {
+          name: effectiveName,
+          category: product?.category ?? null,
+          isFood: product?.isFood ?? null,
+          trackStock: product?.trackStock ?? null,
+        };
         return {
           text: parsed.text,
-          name: product?.name ?? parsed.name,
+          name: effectiveName,
           quantity: parsed.quantity ?? 1,
           // "2 milk" is two bottles, not two millilitres: a bare number only borrows the product's unit when it is a countable one.
           unit: parsed.unit ?? (product && !['g', 'ml'].includes(product.defaultUnit) ? product.defaultUnit : 'piece'),
@@ -65,6 +73,8 @@ export function createPurchaseService(
           match,
           productId: product?.id ?? null,
           onList: product ? onList.has(product.id) : false,
+          isFood: effectiveName ? isFoodProduct(candidate) : true,
+          trackStock: effectiveName ? tracksStock(candidate) : true,
           include: match !== 'unknown',
           ...(match === 'unknown' ? { barcode: parsed.barcode } : {}),
         };
@@ -72,24 +82,30 @@ export function createPurchaseService(
       return { lines };
     },
 
-    /** Puts the reviewed lines in stock, off the list, and records what they cost. All or nothing. */
+    /** Puts the reviewed lines in stock (unless non-tracked), off the list, and records what they cost. All or nothing. */
     apply({ lines, store, date, total, location }: z.infer<typeof purchaseApply>) {
       return db.transaction(() => {
+        let addedToStock = 0;
+        let skippedStock = 0;
         let removedFromList = 0;
         for (const line of lines) {
-          // Where it goes: the place given for the whole trip, else this product's usual one.
-          const known = products.findByName(line.name) ?? { name: line.name, category: null, defaultLocation: null };
-          const added = stock.add({
-            name: line.name,
-            quantity: line.quantity,
-            unit: line.unit,
-            location: location ?? products.storageOf(known),
-            price: line.price,
-          });
-          const base = toBase(line.quantity, line.unit ?? 'piece');
-          if (location) products.learnLocation(added.productId, location);
-          products.learnFormat(added.productId, base.quantity, normalizeUnit(base.unit));
-          removedFromList += shopping.consume(added.productId, base.quantity, normalizeUnit(base.unit));
+          const product = products.findOrCreate(line.name, line.unit);
+          const base = toBase(line.quantity, line.unit ?? product.defaultUnit);
+          if (tracksStock(product)) {
+            stock.add({
+              name: line.name,
+              quantity: line.quantity,
+              unit: line.unit,
+              location: location ?? products.storageOf(product),
+              price: line.price,
+            });
+            if (location) products.learnLocation(product.id, location);
+            addedToStock++;
+          } else {
+            skippedStock++;
+          }
+          products.learnFormat(product.id, base.quantity, normalizeUnit(base.unit));
+          removedFromList += shopping.consume(product.id, base.quantity, normalizeUnit(base.unit));
         }
         const priced = lines.filter((l) => l.price !== undefined);
         const expense =
@@ -103,7 +119,7 @@ export function createPurchaseService(
                 location: location ?? 'pantry',
               })
             : null;
-        return { addedToStock: lines.length, removedFromList, location: location ?? null, expenseId: expense?.id ?? null };
+        return { addedToStock, skippedStock, removedFromList, location: location ?? null, expenseId: expense?.id ?? null };
       });
     },
   };

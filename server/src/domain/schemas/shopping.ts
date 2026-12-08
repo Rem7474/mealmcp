@@ -5,6 +5,15 @@ export const shoppingAdd = z.object({
   name: productName,
   quantity: z.number().positive().max(1_000_000).nullable().optional(),
   unit,
+  nonFood: z
+    .boolean()
+    .optional()
+    .describe('Mark the product as non-food (cleaning, hygiene, home...) so completing shopping does not add it to kitchen stock'),
+  category: z
+    .string()
+    .max(60)
+    .optional()
+    .describe('Optional store aisle to set when the product has none yet (e.g. household, hygiene, baby, pets, home)'),
 });
 
 export const shoppingCheck = z.object({
@@ -27,6 +36,18 @@ export const shoppingGenerate = z.object({
   from: isoDate.describe('First planned day to cover, inclusive'),
   to: isoDate.describe('Last planned day to cover, inclusive'),
   includeLowStock: z.boolean().default(true).describe('Also restock products below their minimum threshold'),
+  shoppingDate: isoDate
+    .optional()
+    .describe(
+      'Day of the shopping trip, made before cooking: that day can still be covered; what meals of earlier days are missing is returned apart',
+    ),
+  minStockDays: z
+    .number()
+    .int()
+    .positive()
+    .max(60)
+    .optional()
+    .describe('With includeLowStock, also keep enough for the meals planned in this many days after `to`'),
 });
 
 export const shoppingComplete = z.object({
