@@ -15,7 +15,9 @@ import {
   scale,
 } from '../domain/nutrition.js';
 import { closestHit } from '../domain/nutritionMatch.js';
+import { typicalPieceWeight } from '../domain/pieceWeights.js';
 import type { nutritionPlan, nutritionSearch, productNutritionSet } from '../domain/schemas.js';
+import { DEFAULT_UNIT } from '../domain/units.js';
 import { type CatalogHit, createCatalogClient, type Fetch } from './catalog.js';
 import type { PlannerService } from './planner.js';
 import type { ProductService } from './products.js';
@@ -141,8 +143,10 @@ export function createNutritionService(
     },
 
     /**
-     * Calories and macros of a recipe, in total and per serving. Ingredients without values (or whose quantity
-     * cannot be turned into grams) are listed in `coverage.missing`, so the totals read as a lower bound.
+     * Calories and macros of a recipe, in total and per serving. Ingredients without values are listed in
+     * `coverage.missing`, those with values but a quantity that cannot be turned into grams (no weight per piece)
+     * in `coverage.noWeight`. Either way the totals read as a lower bound. A common food counted in pieces without a
+     * weight of its own is counted with a typical one and listed in `coverage.estimated`.
      */
     recipe(recipeId: number) {
       requireOn();
@@ -150,15 +154,28 @@ export function createNutritionService(
       const byId = new Map(productService.list().map((p) => [p.id, p]));
       const total = emptyTotals();
       const missing: string[] = [];
+      const noWeight: string[] = [];
+      const estimated: string[] = [];
       let counted = 0;
       let covered = 0;
       for (const ing of recipe.ingredients) {
         if (ing.toTaste) continue;
         counted += 1;
         const product = byId.get(ing.productId)!;
-        const grams = product.nutrition ? gramsOf(product, ing.quantity, ing.unit) : null;
-        if (!product.nutrition || grams === null) {
+        if (!product.nutrition) {
           missing.push(product.name);
+          continue;
+        }
+        let grams = gramsOf(product, ing.quantity, ing.unit);
+        if (grams === null && ing.unit === DEFAULT_UNIT) {
+          const typical = typicalPieceWeight([product.name, ...product.aliases]);
+          if (typical) {
+            grams = typical * ing.quantity;
+            estimated.push(product.name);
+          }
+        }
+        if (grams === null) {
+          noWeight.push(product.name);
           continue;
         }
         covered += 1;
@@ -172,7 +189,7 @@ export function createNutritionService(
         servings: recipe.servings,
         total: roundTotals(total),
         perServing: roundTotals(perServing),
-        coverage: { ingredients: counted, covered, missing, complete: counted > 0 && missing.length === 0 },
+        coverage: { ingredients: counted, covered, missing, noWeight, estimated, complete: counted > 0 && covered === counted },
       };
     },
 

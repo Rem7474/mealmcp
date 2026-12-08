@@ -39,6 +39,35 @@ describe('nutrition module', () => {
     expect(() => make().recipe(1)).toThrow(/module is off/);
   });
 
+  it('tells an unknown weight apart from missing values', async () => {
+    svc.settings.set({ nutrition: { enabled: true } });
+    const n = make();
+    const recipe = svc.recipes.create({ name: 'Stew', servings: 1, ingredients: [{ name: 'Turnip', quantity: 2, unit: 'piece' }] });
+    const turnip = svc.products.list().find((p) => p.name === 'Turnip')!;
+    expect(n.recipe(recipe.id).coverage).toMatchObject({ missing: ['Turnip'], noWeight: [], complete: false });
+
+    await n.setProduct({ id: turnip.id, per100: { kcal: 28 } });
+    expect(n.recipe(recipe.id).coverage).toMatchObject({ covered: 0, missing: [], noWeight: ['Turnip'], complete: false });
+  });
+
+  it('counts a common food without a weight of its own with a typical one, until the product has one', async () => {
+    svc.settings.set({ nutrition: { enabled: true } });
+    const n = make();
+    const recipe = svc.recipes.create({ name: 'Fried egg', servings: 1, ingredients: [{ name: 'Œufs', quantity: 2, unit: 'piece' }] });
+    const egg = svc.products.list().find((p) => p.name === 'Œufs')!;
+    await n.setProduct({ id: egg.id, per100: { kcal: 140 } });
+    let r = n.recipe(recipe.id);
+    expect(r.total.kcal).toBe(154); // two eggs of 55 g
+    expect(r.coverage).toMatchObject({ covered: 1, noWeight: [], estimated: ['Œufs'], complete: true });
+    // An estimate is never written on the product.
+    expect(svc.products.get(egg.id).gramsPerPiece).toBeNull();
+
+    svc.products.update({ id: egg.id, gramsPerPiece: 60 });
+    r = n.recipe(recipe.id);
+    expect(r.total.kcal).toBe(168);
+    expect(r.coverage.estimated).toEqual([]);
+  });
+
   it('looks products up, keeps values on them and totals a recipe with its coverage', async () => {
     svc.settings.set({ nutrition: { enabled: true } });
     const n = make();

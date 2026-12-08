@@ -194,7 +194,7 @@ export interface RecipeNutritionInfo {
   servings: number;
   total: Record<string, number>;
   perServing: Record<string, number>;
-  coverage: { ingredients: number; covered: number; missing: string[]; complete: boolean };
+  coverage: { ingredients: number; covered: number; missing: string[]; noWeight: string[]; estimated: string[]; complete: boolean };
 }
 
 export interface StockItem {
