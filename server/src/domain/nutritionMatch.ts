@@ -50,9 +50,10 @@ export function closestHit<T extends { name: string; brands: string | null; per1
       coherent(hit.per100)
     );
   });
-  if (matching.length === 0) return null;
+  const [head] = matching;
+  if (!head) return null;
   const usual = median(matching.map((hit) => hit.per100.kcal ?? 0));
   const score = (hit: T) =>
     -hit.name.length * 0.2 - (hit.brands ? 5 : 0) - (Math.abs((hit.per100.kcal ?? 0) - usual) / Math.max(usual, 50)) * 30;
-  return matching.reduce((best, hit) => (score(hit) > score(best) ? hit : best));
+  return matching.reduce((best, hit) => (score(hit) > score(best) ? hit : best), head);
 }
