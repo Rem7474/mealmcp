@@ -8,7 +8,7 @@ import { convertQuantity, toDrainedFrame, toNetFrame } from '../domain/convert.j
 import { addDays, today } from '../domain/dates.js';
 import { NotFoundError } from '../domain/errors.js';
 import { costCents, toCents } from '../domain/pricing.js';
-import type { shoppingAdd, shoppingComplete, shoppingGenerate } from '../domain/schemas.js';
+import type { recipeAvailability, shoppingAdd, shoppingComplete, shoppingGenerate } from '../domain/schemas.js';
 import { typicalFormat } from '../domain/typicalFormats.js';
 import { shownPrice } from '../domain/unitPrice.js';
 import { normalizeUnit, round, toBase } from '../domain/units.js';
@@ -167,6 +167,38 @@ export function createShoppingService(
     /** Adds several items in one go (all or nothing). */
     addMany(items: z.input<typeof shoppingAdd>[]) {
       return db.transaction(() => items.map((item) => this.add(item)));
+    },
+
+    /**
+     * Puts what a recipe is short of on the list. What the list already holds is taken off, so asking twice adds nothing.
+     * Countable items are rounded up to whole ones and drained weights become label weights.
+     */
+    addMissing(input: z.infer<typeof recipeAvailability>) {
+      return db.transaction(() => {
+        // The same product can appear on several lines of a recipe: the stock only covers their sum once.
+        const needs = new Map<string, { name: string; unit: string; needed: number; inStock: number }>();
+        for (const i of recipeService.availability(input).ingredients) {
+          if ('toTaste' in i || 'staple' in i || 'approximate' in i) continue;
+          const key = `${i.unit}|${i.name}`;
+          const need = needs.get(key);
+          if (need) need.needed += i.needed;
+          else needs.set(key, { name: i.name, unit: i.unit, needed: i.needed, inStock: i.inStock });
+        }
+        const added = [];
+        for (const { name, unit, needed, inStock } of needs.values()) {
+          if (needed <= inStock) continue;
+          const product = productService.findOrCreate(name, unit);
+          const short = toNetFrame(product, needed - inStock, unit);
+          const wanted = unit === 'g' || unit === 'ml' ? short : Math.ceil(short - 1e-9);
+          const lines = this.list().filter((line) => line.productId === product.id);
+          // A line without a quantity means "buy some": nothing to add to it.
+          if (lines.some((line) => line.quantity === null)) continue;
+          const listed = lines.reduce((sum, line) => sum + (convertQuantity(line.quantity ?? 0, line.unit, unit, product) ?? 0), 0);
+          const quantity = round(wanted - listed);
+          if (quantity > 0) added.push(this.add({ name, quantity, unit }));
+        }
+        return added;
+      });
     },
 
     add(input: z.input<typeof shoppingAdd>) {

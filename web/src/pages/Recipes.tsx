@@ -1,11 +1,26 @@
-import { Heart, Play } from '@phosphor-icons/react';
+import { Heart, Play, Plus } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, useAction } from '../api';
 import { formatDate, formatMoney, formatQty, MEALS, today } from '../format';
 import { locale, type MessageKey, useI18n, useT } from '../i18n';
-import type { Availability, MealType, Produce, Recipe, RecipeCost, RecipeStats, RecipeSummary, Seasonal } from '../types';
-import { Accordion, Badge, Button, Card, ConfirmDialog, Empty, Fab, Field, Input, Select, Sheet, Stars, useWide } from '../ui';
+import type { Availability, MealType, Produce, Recipe, RecipeCost, RecipeStats, RecipeSummary, Seasonal, ShoppingItem } from '../types';
+import {
+  Accordion,
+  ActionPopover,
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  Empty,
+  Fab,
+  Field,
+  Input,
+  Select,
+  Sheet,
+  Stars,
+  useWide,
+} from '../ui';
 import { CookingMode } from './CookingMode';
 import { RecipeNutrition } from './Nutrition';
 import { StarterRecipesCard } from './Starter';
@@ -20,6 +35,9 @@ const TILE_TONES = [
 ];
 /** The same name always gets the same tile colour. */
 const tileTone = (name: string) => [...name].reduce((sum, c) => sum + c.charCodeAt(0), 0) % TILE_TONES.length;
+
+/** Tags offered as filters before "More". */
+const TOP_TAGS = 6;
 
 type View =
   | { mode: 'list' }
@@ -49,6 +67,8 @@ export function Recipes() {
   }, []);
   const openDetail = (id: number) => {
     setView({ mode: 'detail', id });
+    // The list stays in view on wide screens: a recipe chosen from far down the page starts at its top.
+    if (window.scrollY > 0) window.scrollTo({ top: 0 });
     if (location.hash !== `#recipes/${id}`) history.pushState(null, '', `#recipes/${id}`);
   };
   const openList = () => {
@@ -76,6 +96,11 @@ export function Recipes() {
     queryFn: () => api.get<RecipeSummary[]>('/recipes?search=&tag='),
   });
   const tags = [...new Set(all.flatMap((r) => r.tags))].sort((a, b) => a.localeCompare(b));
+  // Only the most used tags are offered at first, so the filters do not push the recipes off the screen.
+  const [allTags, setAllTags] = useState(false);
+  const uses = (value: string) => all.filter((r) => r.tags.includes(value)).length;
+  const top = new Set([...tags].sort((a, b) => uses(b) - uses(a)).slice(0, TOP_TAGS));
+  const shownTags = allTags ? tags : tags.filter((x) => top.has(x) || x === tag);
 
   const wide = useWide();
   if (view.mode === 'edit') return <RecipeForm recipe={view.recipe} onDone={(id) => (id ? openDetail(id) : openList())} />;
@@ -94,8 +119,14 @@ export function Recipes() {
           onChange={(e) => setSearch(e.target.value)}
           className="h-11 flex-1"
         />
-        <Button variant="primary" className="h-11 max-sm:hidden" onClick={() => setView({ mode: 'edit' })}>
-          {t('recipes.new')}
+        <Button
+          variant="primary"
+          className="h-11 w-11 px-0! max-sm:hidden sm:h-11"
+          aria-label={t('recipes.new')}
+          title={t('recipes.new')}
+          onClick={() => setView({ mode: 'edit' })}
+        >
+          <Plus size={20} weight="bold" />
         </Button>
       </div>
       {/* One swipeable row of filters on phones (it used to take three lines before the first recipe). */}
@@ -130,7 +161,7 @@ export function Recipes() {
           {t('recipes.filter.favorites')}
         </Button>
         {tags.length > 0 &&
-          ['', ...tags].map((value) => (
+          ['', ...shownTags].map((value) => (
             <Button
               key={value}
               variant={tag === value ? 'active' : 'secondary'}
@@ -141,6 +172,11 @@ export function Recipes() {
               {value || t('recipes.filter.all')}
             </Button>
           ))}
+        {tags.length > TOP_TAGS && (
+          <Button variant="ghost" compact aria-expanded={allTags} onClick={() => setAllTags(!allTags)}>
+            {allTags ? t('recipes.filter.less') : t('recipes.filter.more', { n: tags.length - shownTags.length })}
+          </Button>
+        )}
       </div>
       {recipes.length === 0 ? (
         search || tag || favoritesOnly || minRating > 0 ? (
@@ -180,11 +216,15 @@ export function Recipes() {
                     {r.rating ? <Stars value={r.rating} size={12} /> : null}
                     <span>{t('common.servings', { n: r.servings })}</span>
                   </span>
-                  {r.description && <span className="mt-1.5 line-clamp-2 block text-sm">{r.description}</span>}
+                  {/* Wide screens show the description in the pane next to the list. */}
+                  {r.description && <span className="mt-1.5 line-clamp-2 block text-sm lg:hidden">{r.description}</span>}
                   <span className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {r.tags.map((x) => (
-                      <Badge key={x}>{x}</Badge>
+                    {r.tags.map((x, i) => (
+                      <Badge key={x} className={i >= 2 ? 'lg:hidden' : ''}>
+                        {x}
+                      </Badge>
                     ))}
+                    {r.tags.length > 2 && <Badge className="max-lg:hidden">+{r.tags.length - 2}</Badge>}
                     {r.dietConflicts.length > 0 && (
                       <Badge tone="danger">
                         {t('recipes.dietConflict', { items: r.dietConflicts.map((c) => c.ingredient).join(', ') })}
@@ -214,7 +254,12 @@ export function Recipes() {
   // Wide screens keep the list next to the open recipe; narrow ones show one at a time.
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
-      <div className={selected === null ? '' : 'hidden lg:block'}>{list}</div>
+      {/* Wide screens: the list scrolls on its own and stays in view while reading a long recipe. */}
+      <div
+        className={`${selected === null ? '' : 'hidden lg:block'} lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:self-start lg:overflow-y-auto lg:p-0.5`}
+      >
+        {list}
+      </div>
       <div className={selected === null ? 'hidden lg:block' : ''}>
         {shown === null ? (
           <Empty>{t('recipes.pick')}</Empty>
@@ -322,7 +367,14 @@ function RecipeDetail({
     enabled: Boolean(recipe),
   });
   const { run, pending } = useAction();
+  // How many lines the last "add to the list" wrote, for the servings it was asked for.
+  const [listed, setListed] = useState<{ servings: number; n: number } | null>(null);
   if (!recipe) return null;
+
+  const addMissing = async () => {
+    const added = (await run(() => api.post<ShoppingItem[]>('/shopping/from-recipe', { id, servings: activeServings }))) as ShoppingItem[];
+    setListed({ servings: activeServings, n: added.length });
+  };
 
   const remove = async () => {
     setConfirmingDelete(false);
@@ -330,8 +382,10 @@ function RecipeDetail({
     onBack();
   };
 
+  // A tag naming a required appliance is already shown as equipment.
+  const equipmentNames = new Set(recipe.equipment.map((e) => e.name.toLowerCase()));
+  const ownTags = recipe.tags.filter((x) => !equipmentNames.has(x.toLowerCase()));
   const times = [
-    t('common.servings', { n: recipe.servings }),
     recipe.prepMinutes ? t('recipes.prep', { time: t('common.minutes', { n: recipe.prepMinutes }) }) : null,
     recipe.cookMinutes ? t('recipes.cooking', { time: t('common.minutes', { n: recipe.cookMinutes }) }) : null,
   ].filter(Boolean);
@@ -385,9 +439,10 @@ function RecipeDetail({
               {t('recipes.plan')}
             </Button>
             <Button onClick={() => onEdit(recipe)}>{t('recipes.edit')}</Button>
-            <Button variant="danger" disabled={pending} onClick={() => setConfirmingDelete(true)}>
-              {t('recipes.delete')}
-            </Button>
+            <ActionPopover
+              label={t('recipes.moreActions')}
+              actions={[{ key: 'delete', label: t('recipes.delete'), danger: true, run: () => setConfirmingDelete(true) }]}
+            />
           </div>
         }
       >
@@ -408,9 +463,9 @@ function RecipeDetail({
           </Button>
           <p className="text-sm text-muted">{times.join(' · ')}</p>
         </div>
-        {recipe.tags.length > 0 && (
+        {ownTags.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
-            {recipe.tags.map((x) => (
+            {ownTags.map((x) => (
               <Badge key={x}>{x}</Badge>
             ))}
           </div>
@@ -427,82 +482,123 @@ function RecipeDetail({
           </div>
         )}
         {recipe.description && <p className="mt-2">{recipe.description}</p>}
-        {cost && (
-          <p className="mt-2 text-sm">
-            {cost.totalCents > 0
-              ? t('recipes.cost', {
-                  perServing: formatMoney(cost.perServingCents, currency),
-                  total: formatMoney(cost.totalCents, currency),
-                })
-              : t('recipes.cost.none')}
-            {cost.totalCents > 0 && cost.unpricedIngredients.length > 0 && (
-              <span className="text-muted"> {t('recipes.cost.unpriced', { names: cost.unpricedIngredients.join(', ') })}</span>
+        {/* What one cooks from comes first; cost, nutrition and history follow. */}
+        <div className="grid gap-x-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] xl:items-start">
+          <div className="min-w-0">
+            <h3 className="mt-4 mb-2 flex flex-wrap items-center gap-2 font-semibold">
+              {t('recipes.ingredients')}
+              <span className="inline-flex items-center gap-1 font-normal text-sm">
+                <Button
+                  compact
+                  aria-label={t('recipes.servings.less')}
+                  disabled={activeServings <= 1}
+                  onClick={() => setScaledServings(activeServings - 1)}
+                >
+                  -
+                </Button>
+                <span className="min-w-16 text-center tabular-nums">{t('common.servings', { n: activeServings })}</span>
+                <Button compact aria-label={t('recipes.servings.more')} onClick={() => setScaledServings(activeServings + 1)}>
+                  +
+                </Button>
+              </span>
+              {availability &&
+                (availability.canCook ? (
+                  <Badge tone="accent">{t('recipes.allInStock')}</Badge>
+                ) : (
+                  <Badge tone="warn">{t('recipes.someMissing')}</Badge>
+                ))}
+            </h3>
+            {availability?.ingredients.some((x) => x.missing > 0) && (
+              <div className="mb-2 flex flex-wrap items-center gap-2 text-sm">
+                {listed?.servings === activeServings ? (
+                  <p role="status">
+                    {listed.n > 0 ? t('recipes.addedMissing', { n: listed.n }) : t('recipes.alreadyListed')}{' '}
+                    <a href="#shopping" className="text-accent underline">
+                      {t('recipes.seeList')}
+                    </a>
+                  </p>
+                ) : (
+                  <Button compact disabled={pending} onClick={() => void addMissing()}>
+                    {t('recipes.addMissing')}
+                  </Button>
+                )}
+              </div>
             )}
-          </p>
-        )}
-        <div className="mt-3">
-          <RecipeHistory id={id} />
-        </div>
-        <RecipeNutrition id={id} />
-
-        <h3 className="mt-4 mb-2 flex flex-wrap items-center gap-2 font-semibold">
-          {t('recipes.ingredients')}
-          <span className="inline-flex items-center gap-1 font-normal text-sm">
-            <Button compact aria-label={t('recipes.servings.less')} onClick={() => setScaledServings(Math.max(1, activeServings - 1))}>
-              -
-            </Button>
-            <span className="min-w-16 text-center tabular-nums">{t('common.servings', { n: activeServings })}</span>
-            <Button compact aria-label={t('recipes.servings.more')} onClick={() => setScaledServings(activeServings + 1)}>
-              +
-            </Button>
-          </span>
-          {availability &&
-            (availability.canCook ? (
-              <Badge tone="accent">{t('recipes.allInStock')}</Badge>
-            ) : (
-              <Badge tone="warn">{t('recipes.someMissing')}</Badge>
-            ))}
-        </h3>
-        <ul className="divide-y divide-line text-sm">
-          {recipe.ingredients.map((ing, i) => {
-            const status = availability?.ingredients[i];
-            const missing = status?.missing ?? 0;
-            const scaledQty = Math.round(((ing.quantity * activeServings) / recipe.servings) * 100) / 100;
-            return (
-              <li key={ing.id} className="flex flex-wrap items-baseline gap-x-2 py-1.5">
-                <span className="w-20 text-right text-muted">{ing.toTaste ? t('recipes.toTaste') : formatQty(scaledQty, ing.unit)}</span>
-                <span className="font-medium">{ing.name}</span>
-                {ing.note && <span className="text-muted">({ing.note})</span>}
-                {status?.staple && <span className="text-muted">· {t('recipes.staple')}</span>}
-                {status?.approximate && <span className="text-muted">· {t('recipes.approximate')}</span>}
-                {missing > 0 && <span className="text-warn">{t('recipes.missing', { qty: formatQty(missing, ing.unit) })}</span>}
-              </li>
-            );
-          })}
-        </ul>
-
-        {recipe.steps.length > 0 && (
-          <>
-            <h3 className="mt-4 mb-2 font-semibold">{t('recipes.steps')}</h3>
-            <ol className="space-y-2 text-sm">
-              {recipe.steps.map((step) => (
-                <li key={step.position} className="flex gap-3">
-                  <span className="w-5 shrink-0 text-right text-muted">{step.position}.</span>
-                  <div className="flex-1">
-                    <span>{step.text}</span>
-                    <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
-                      {step.appliance && <Badge>{step.appliance}</Badge>}
-                      {step.temperatureC !== null && <Badge>{step.temperatureC} °C</Badge>}
-                      {step.durationMinutes !== null && <Badge>{t('common.minutes', { n: step.durationMinutes })}</Badge>}
+            <ul className="divide-y divide-line text-sm">
+              {recipe.ingredients.map((ing, i) => {
+                const status = availability?.ingredients[i];
+                const missing = status?.missing ?? 0;
+                const scaledQty = Math.round(((ing.quantity * activeServings) / recipe.servings) * 100) / 100;
+                return (
+                  <li key={ing.id} className="flex items-baseline gap-x-2 py-1.5">
+                    <span className="w-20 shrink-0 text-right text-muted">
+                      {ing.toTaste ? t('recipes.toTaste') : formatQty(scaledQty, ing.unit)}
                     </span>
-                  </div>
-                </li>
-              ))}
-            </ol>
-          </>
-        )}
+                    <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+                      <span className="font-medium">{ing.name}</span>
+                      {ing.note && <span className="text-muted">({ing.note})</span>}
+                      {status?.staple && <span className="text-muted">· {t('recipes.staple')}</span>}
+                      {status?.approximate && <span className="text-muted">· {t('recipes.approximate')}</span>}
+                      {missing > 0 && <span className="text-warn">{t('recipes.missing', { qty: formatQty(missing, ing.unit) })}</span>}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+          <div className="min-w-0">
+            {recipe.steps.length > 0 && (
+              <>
+                <h3 className="mt-4 mb-2 font-semibold">{t('recipes.steps')}</h3>
+                <ol className="space-y-2 text-sm">
+                  {recipe.steps.map((step) => (
+                    <li key={step.position} className="flex gap-3">
+                      <span className="w-5 shrink-0 text-right text-muted">{step.position}.</span>
+                      <div className="flex-1">
+                        <span>{step.text}</span>
+                        <span className="ml-2 inline-flex flex-wrap gap-1 align-middle">
+                          {step.appliance && <Badge>{step.appliance}</Badge>}
+                          {step.temperatureC !== null && <Badge>{step.temperatureC} °C</Badge>}
+                          {step.durationMinutes !== null && <Badge>{t('common.minutes', { n: step.durationMinutes })}</Badge>}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+          </div>
+        </div>
+        <div className="mt-5 border-t border-line pt-3">
+          {cost && <CostLine cost={cost} currency={currency} />}
+          <RecipeNutrition id={id} />
+          <div className="mt-3">
+            <RecipeHistory id={id} />
+          </div>
+        </div>
       </Card>
     </>
+  );
+}
+
+/** What the recipe costs. With ingredients left unpriced it is a minimum, and their names fold behind their count. */
+function CostLine({ cost, currency }: { cost: RecipeCost; currency: string }) {
+  const t = useT();
+  if (cost.totalCents <= 0) return <p className="text-sm">{t('recipes.cost.none')}</p>;
+  const unpriced = cost.unpricedIngredients;
+  const values = { perServing: formatMoney(cost.perServingCents, currency), total: formatMoney(cost.totalCents, currency) };
+  // For a single serving the total would only repeat the figure.
+  const key = `recipes.cost${unpriced.length > 0 ? '.min' : ''}${cost.servings === 1 ? '.single' : ''}` as MessageKey;
+  return (
+    <div className="text-sm">
+      <p>{t(key, values)}</p>
+      {unpriced.length > 0 && (
+        <details className="text-muted">
+          <summary className="cursor-pointer">{t('recipes.cost.missing', { n: unpriced.length })}</summary>
+          <p>{t('recipes.cost.unpriced', { names: unpriced.join(', ') })}</p>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -512,15 +608,12 @@ function RecipeHistory({ id }: { id: number }) {
   const { data } = useQuery({ queryKey: ['recipe', id, 'stats'], queryFn: () => api.get<RecipeStats>(`/recipes/${id}/stats`) });
   if (!data) return null;
   if (data.timesCooked === 0) {
+    // Nothing to unfold yet: one line says it.
     return (
-      <Accordion summary={t('recipes.stats.title')}>
-        <p className="mt-3 text-sm text-muted">{t('recipes.stats.never')}</p>
-        {data.nextPlannedOn && (
-          <p className="mt-1 text-sm">
-            {t('recipes.stats.next')}: {formatDate(data.nextPlannedOn)}
-          </p>
-        )}
-      </Accordion>
+      <p className="text-sm text-muted">
+        {t('recipes.stats.never')}
+        {data.nextPlannedOn && ` ${t('recipes.stats.next')}: ${formatDate(data.nextPlannedOn)}`}
+      </p>
     );
   }
   const since = data.daysSinceLast;
@@ -535,7 +628,7 @@ function RecipeHistory({ id }: { id: number }) {
   ];
   if (data.nextPlannedOn) tiles.push([t('recipes.stats.next'), formatDate(data.nextPlannedOn)]);
   return (
-    <Accordion summary={t('recipes.stats.title')} defaultOpen>
+    <Accordion summary={t('recipes.stats.title')}>
       <dl className="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
         {tiles.map(([label, value]) => (
           <div key={label} className="rounded-xl bg-surface-high/60 p-2.5">

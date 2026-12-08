@@ -4,6 +4,8 @@ import type { Location, MealType } from './types';
 export const LOCATIONS: Location[] = ['fridge', 'freezer', 'pantry'];
 export const MEALS: MealType[] = ['breakfast', 'lunch', 'snack', 'dinner'];
 
+export const formatNumber = (n: number) => num(n);
+
 const num = (n: number) => n.toLocaleString(locale(), { maximumFractionDigits: 2 });
 
 /** Quantities are stored in g / ml / piece; show them in the most readable unit. */
