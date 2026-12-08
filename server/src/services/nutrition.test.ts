@@ -39,6 +39,17 @@ describe('nutrition module', () => {
     expect(() => make().recipe(1)).toThrow(/module is off/);
   });
 
+  it('tells an unknown weight apart from missing values', async () => {
+    svc.settings.set({ nutrition: { enabled: true } });
+    const n = make();
+    const recipe = svc.recipes.create({ name: 'Fried egg', servings: 1, ingredients: [{ name: 'Egg', quantity: 2, unit: 'piece' }] });
+    const egg = svc.products.list().find((p) => p.name === 'Egg')!;
+    expect(n.recipe(recipe.id).coverage).toMatchObject({ missing: ['Egg'], noWeight: [], complete: false });
+
+    await n.setProduct({ id: egg.id, per100: { kcal: 140 } });
+    expect(n.recipe(recipe.id).coverage).toMatchObject({ covered: 0, missing: [], noWeight: ['Egg'], complete: false });
+  });
+
   it('looks products up, keeps values on them and totals a recipe with its coverage', async () => {
     svc.settings.set({ nutrition: { enabled: true } });
     const n = make();

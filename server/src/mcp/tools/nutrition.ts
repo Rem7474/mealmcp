@@ -26,7 +26,7 @@ export function registerNutritionTools({ nutrition, tool, ro, rw }: ToolContext)
   );
   tool(
     'get_recipe_nutrition',
-    'Calories and macros of a recipe, in total and per serving. coverage.missing lists ingredients without values: totals are then a lower bound.',
+    'Calories and macros of a recipe, in total and per serving. coverage.missing lists ingredients without values, coverage.noWeight those whose quantity cannot be turned into grams (set gramsPerPiece with update_product for pieces): totals are then a lower bound.',
     s.idParam.shape,
     ro,
     (a) => nutrition.recipe(a.id),
