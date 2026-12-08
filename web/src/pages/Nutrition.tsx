@@ -2,6 +2,7 @@ import { Barcode } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useState } from 'react';
 import { api, useAction } from '../api';
+import { formatNumber } from '../format';
 import { type MessageKey, useI18n, useT } from '../i18n';
 import type { CatalogLookup, HouseholdSettings, NutrientValues, NutritionHit, Product, RecipeNutritionInfo } from '../types';
 import { Badge, Button, Input } from '../ui';
@@ -60,6 +61,7 @@ export function RecipeNutrition({ id }: { id: number }) {
   const noWeight = coverage.noWeight.length > 0 && (
     <p className="mt-1 text-muted">{t('nutrition.noWeight', { names: coverage.noWeight.join(', ') })}</p>
   );
+  const lowerBound = incomplete || coverage.noWeight.length > 0;
   return (
     <div className="mt-2 text-sm">
       {coverage.covered === 0 ? (
@@ -73,28 +75,33 @@ export function RecipeNutrition({ id }: { id: number }) {
         <>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-muted">{t('nutrition.perServing')}</span>
-            <Badge tone="accent">{Math.round(p.kcal)} kcal</Badge>
-            <Badge>
-              {t('nutrition.protein')} {p.protein} g
+            <Badge tone="accent">
+              {lowerBound && '≥ '}
+              {Math.round(p.kcal)} kcal
             </Badge>
             <Badge>
-              {t('nutrition.carbs')} {p.carbs} g
+              {t('nutrition.protein')} {formatNumber(p.protein ?? 0)} g
             </Badge>
             <Badge>
-              {t('nutrition.fat')} {p.fat} g
+              {t('nutrition.carbs')} {formatNumber(p.carbs ?? 0)} g
             </Badge>
             <Badge>
-              {t('nutrition.fiber')} {p.fiber} g
+              {t('nutrition.fat')} {formatNumber(p.fat ?? 0)} g
+            </Badge>
+            <Badge>
+              {t('nutrition.fiber')} {formatNumber(p.fiber ?? 0)} g
             </Badge>
           </div>
-          {incomplete && (
-            <p className="mt-1 text-muted">
-              {looking ? t('nutrition.looking') : t('nutrition.incomplete', { names: coverage.missing.join(', ') })}
-            </p>
-          )}
-          {noWeight}
-          {coverage.estimated.length > 0 && (
-            <p className="mt-1 text-muted">{t('nutrition.estimated', { names: coverage.estimated.join(', ') })}</p>
+          {looking && incomplete && <p className="mt-1 text-muted">{t('nutrition.looking')}</p>}
+          {(lowerBound || coverage.estimated.length > 0) && (
+            <details className="mt-1 text-muted">
+              <summary className="cursor-pointer">ⓘ {t('nutrition.details')}</summary>
+              {incomplete && !looking && <p className="mt-1">{t('nutrition.incomplete', { names: coverage.missing.join(', ') })}</p>}
+              {noWeight}
+              {coverage.estimated.length > 0 && (
+                <p className="mt-1">{t('nutrition.estimated', { names: coverage.estimated.join(', ') })}</p>
+              )}
+            </details>
           )}
         </>
       )}

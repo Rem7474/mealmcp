@@ -1,5 +1,7 @@
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { LanguageSwitch } from '../i18n';
 import { mockApi, renderApp } from '../test/utils';
 import type { RecipeNutritionInfo } from '../types';
 import { RecipeNutrition } from './Nutrition';
@@ -40,5 +42,32 @@ describe('recipe nutrition', () => {
     });
     renderApp(<RecipeNutrition id={2} />);
     expect(await screen.findByText('Estimated weight per piece for Egg.')).toBeTruthy();
+  });
+
+  it('marks a minimum and writes decimals as the language does', async () => {
+    mockApi({
+      'GET /settings': { status: 200, body: { nutrition: { enabled: true } } },
+      'GET /recipes/3/nutrition': {
+        status: 200,
+        body: {
+          ...info,
+          recipeId: 3,
+          perServing: { kcal: 531, protein: 33, carbs: 55.8, fat: 16.7, fiber: 10.7 },
+          coverage: { ingredients: 2, covered: 1, missing: [], noWeight: ['Guacamole'], estimated: [], complete: false },
+        },
+      },
+    });
+    renderApp(
+      <>
+        <LanguageSwitch />
+        <RecipeNutrition id={3} />
+      </>,
+    );
+    await userEvent.click(screen.getByTitle('Français'));
+    expect(await screen.findByText('≥ 531 kcal')).toBeTruthy();
+    expect(screen.getByText('Glucides 55,8 g')).toBeTruthy();
+    const note = screen.getByText('Minimum : poids inconnu pour Guacamole.');
+    expect(note.closest('details')?.querySelector('summary')?.textContent).toContain('À propos de ces valeurs');
+    await userEvent.click(screen.getByTitle('English'));
   });
 });

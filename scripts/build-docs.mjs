@@ -47,6 +47,7 @@ const TOOLS = {
     'generate_shopping_list',
     'add_shopping_item',
     'add_shopping_items_bulk',
+    'add_missing_ingredients',
     'check_shopping_item',
     'remove_shopping_item',
     'complete_shopping',

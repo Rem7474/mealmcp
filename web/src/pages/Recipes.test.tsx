@@ -99,8 +99,8 @@ describe('Recipe cooking history', () => {
     recipeApi(cooked);
     renderApp(<Recipes />);
     const card = await historyCard();
-    // Something was cooked, so the card opens by itself.
-    expect((await screen.findByText('Cooking history')).closest('details')).toHaveAttribute('open');
+    // The history stays folded: the recipe itself comes first.
+    expect((await screen.findByText('Cooking history')).closest('details')).not.toHaveAttribute('open');
 
     const tile = (label: string) => card.getByText(label).nextElementSibling;
     expect(tile('Last cooked')).toHaveTextContent(`${formatDate('2026-11-20')} (5 days ago)`);
@@ -138,12 +138,10 @@ describe('Recipe cooking history', () => {
       recent: [],
     });
     renderApp(<Recipes />);
-    const card = await historyCard();
-    expect(card.getByText('Not cooked yet. It shows up here once a planned meal is marked as cooked.')).toBeInTheDocument();
-    expect(card.getByText(`Next planned: ${formatDate('2026-12-01')}`)).toBeInTheDocument();
-    expect(card.queryByText('Times cooked')).toBeNull();
-    // Nothing to show yet: the card stays folded.
-    expect((await screen.findByText('Cooking history')).closest('details')).not.toHaveAttribute('open');
+    const line = await screen.findByText(/Not cooked yet\./);
+    expect(line).toHaveTextContent(`Next planned: ${formatDate('2026-12-01')}`);
+    // One line, nothing to unfold.
+    expect(screen.queryByText('Cooking history')).toBeNull();
   });
 });
 
@@ -151,8 +149,9 @@ describe('Recipe page', () => {
   it('shows what the recipe costs, what is missing, and scales the ingredients', async () => {
     recipeApi(cooked);
     renderApp(<Recipes />);
-    expect(await screen.findByText('Cost: about €1.60 per serving (€6.40 in total)')).toBeInTheDocument();
-    expect(screen.getByText('No price yet for: Pepper. The cost is a minimum.')).toBeInTheDocument();
+    expect(await screen.findByText('Cost: at least €1.60 per serving (€6.40 in total)')).toBeInTheDocument();
+    expect(screen.getByText('1 price missing')).toBeInTheDocument();
+    expect(screen.getByText('No price yet for: Pepper.')).toBeInTheDocument();
     expect(await screen.findByText('ingredients missing')).toBeInTheDocument();
     expect(screen.getByText('400 g')).toBeInTheDocument();
     expect(screen.getByText('to taste')).toBeInTheDocument();
@@ -180,5 +179,44 @@ describe('Recipe page', () => {
     await userEvent.click(await screen.findByRole('button', { name: '← Recipes' }));
     expect(location.hash).toBe('#recipes');
     expect(await screen.findByText(`Made ${formatDate('2026-11-20')} · 3 times`)).toBeInTheDocument();
+  });
+
+  it('puts what is missing on the shopping list once', async () => {
+    const { calls } = recipeApi(cooked, { 'POST /shopping/from-recipe': { status: 200, body: [{ id: 1 }] } });
+    renderApp(<Recipes />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add missing to shopping list' }));
+    expect(await screen.findByText('1 item added to the list.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ id: 12, servings: 4 });
+    expect(screen.queryByRole('button', { name: 'Add missing to shopping list' })).toBeNull();
+  });
+
+  it('offers the most used tags first and the others on demand', async () => {
+    const tags = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    recipeApi(cooked, { 'GET /recipes?search=&tag=': { status: 200, body: [{ ...summary, tags }] } });
+    history.replaceState(null, '', '#recipes');
+    renderApp(<Recipes />);
+    const more = await screen.findByRole('button', { name: 'More (2)' });
+    expect(screen.queryByRole('button', { name: 'h' })).toBeNull();
+    await userEvent.click(more);
+    expect(screen.getByRole('button', { name: 'h' })).toBeInTheDocument();
+  });
+
+  it('words the cost of a single serving as a minimum, without a total', async () => {
+    const unpriced = ['Tuna', 'Beans', 'Guacamole', 'Mustard'];
+    recipeApi(cooked, {
+      'GET /recipes/12/cost': { status: 200, body: { servings: 1, totalCents: 79, perServingCents: 79, unpricedIngredients: unpriced } },
+    });
+    renderApp(<Recipes />);
+    expect(await screen.findByText('Cost: at least €0.79')).toBeInTheDocument();
+    expect(screen.getByText('4 prices missing')).toBeInTheDocument();
+    expect(screen.queryByText(/in total/)).toBeNull();
+  });
+
+  it('asks for confirmation when deleting from the actions menu', async () => {
+    recipeApi(cooked);
+    renderApp(<Recipes />);
+    await userEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete', hidden: true }));
+    expect(await screen.findByText(/Meals planned with this recipe will be removed too/)).toBeInTheDocument();
   });
 });

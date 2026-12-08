@@ -12,6 +12,13 @@ export function registerShoppingTools({ shopping, purchase, tool, ro, rw, del }:
     (a) => shopping.add(a),
   );
   tool(
+    'add_missing_ingredients',
+    'Add to the shopping list what a recipe is short of (scaled to servings), compared with the stock. What the list already holds is taken off, so calling it again adds nothing. Returns the lines added or increased.',
+    s.recipeAvailability.shape,
+    rw,
+    (a) => shopping.addMissing(a),
+  );
+  tool(
     'check_shopping_item',
     'Check (bought) or uncheck a shopping list item. Give what the receipt says: the real quantity and price, and where to put it away (fridge, freezer, pantry; omit for the product usual place).',
     s.shoppingCheck.shape,
