@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { Db } from '../db/index.js';
 import { type Location, mealPlan, products, recipes, shoppingItemMeals, shoppingItems } from '../db/schema.js';
@@ -139,6 +139,82 @@ export function createShoppingService(
     });
   };
 
+  type Product = ReturnType<ProductService['findOrCreate']>;
+  /**
+   * How much of what is on the list is there for this recipe, in `unit` and as written on labels: lines added by hand,
+   * lines added for it, and the share of generated lines that its planned meals asked for. What other recipes and
+   * meals asked for is not available to it. Null when a line without quantity says "buy some".
+   */
+  const listedFor = (recipeId: number, product: Product, unit: string) => {
+    const lines = db
+      .select()
+      .from(shoppingItems)
+      .where(and(mine, eq(shoppingItems.productId, product.id)))
+      .all();
+    let total = 0;
+    for (const line of lines) {
+      const inUnit = line.quantity === null ? null : convertQuantity(line.quantity, line.unit, unit, product);
+      if (line.source === 'manual') {
+        if (line.recipeId !== null && line.recipeId !== recipeId) continue;
+        if (line.quantity === null) return null;
+        total += inUnit ?? 0;
+        continue;
+      }
+      // Shares are what the meals go short of, in the unit of their recipe.
+      const shares = db
+        .select({ quantity: shoppingItemMeals.quantity })
+        .from(shoppingItemMeals)
+        .innerJoin(mealPlan, eq(mealPlan.id, shoppingItemMeals.mealId))
+        .where(and(eq(shoppingItemMeals.shoppingItemId, line.id), eq(mealPlan.recipeId, recipeId), eq(mealPlan.cooked, false)))
+        .all();
+      const share = toNetFrame(
+        product,
+        shares.reduce((sum, s) => sum + (s.quantity ?? 0), 0),
+        unit,
+      );
+      // A line lowered by hand holds no more than what it says.
+      total += inUnit === null ? share : Math.min(share, inUnit);
+    }
+    return total;
+  };
+
+  /** Day of the last meal the generated lines were built for; null without such a line. */
+  const generatedThrough = () =>
+    db
+      .select({ date: sql<string | null>`max(${mealPlan.date})` })
+      .from(shoppingItemMeals)
+      .innerJoin(shoppingItems, eq(shoppingItems.id, shoppingItemMeals.shoppingItemId))
+      .innerJoin(mealPlan, eq(mealPlan.id, shoppingItemMeals.mealId))
+      .where(and(mine, eq(mealPlan.cooked, false), gte(mealPlan.date, today())))
+      .get()?.date ?? null;
+
+  /**
+   * What a recipe needs and finds in stock. Once a list has been generated, the meals it was built for have first
+   * claim on the stock: their shortfalls are on the list on that assumption.
+   */
+  const needsOf = (input: z.infer<typeof recipeAvailability>) => {
+    const through = generatedThrough();
+    return through
+      ? projection.availability({ ...input, date: through, untilOwnMeal: true }).ingredients
+      : recipeService.availability(input).ingredients;
+  };
+
+  /** What was added to the list for given recipes and is not in stock yet, keyed by recipe and product. */
+  const addedForRecipes = () => {
+    const out = new Map<string, { quantity: number; unit: string }[]>();
+    const lines = db
+      .select()
+      .from(shoppingItems)
+      .where(and(mine, eq(shoppingItems.source, 'manual'), isNotNull(shoppingItems.recipeId)))
+      .all();
+    for (const { recipeId, productId, quantity, unit } of lines) {
+      if (quantity === null) continue;
+      const key = `${recipeId}|${productId}`;
+      out.set(key, [...(out.get(key) ?? []), { quantity, unit }]);
+    }
+    return out;
+  };
+
   return {
     list() {
       return withMeals(view().where(mine).orderBy(shoppingItems.checked, products.name).all().map(decorate));
@@ -170,14 +246,15 @@ export function createShoppingService(
     },
 
     /**
-     * Puts what a recipe is short of on the list. What the list already holds is taken off, so asking twice adds nothing.
+     * Puts what a recipe is short of on the list, on lines that remember the recipe. What the list already holds for it
+     * is taken off, so asking twice adds nothing.
      * Countable items are rounded up to whole ones and drained weights become label weights.
      */
     addMissing(input: z.infer<typeof recipeAvailability>) {
       return db.transaction(() => {
         // The same product can appear on several lines of a recipe: the stock only covers their sum once.
         const needs = new Map<string, { name: string; unit: string; needed: number; inStock: number }>();
-        for (const i of recipeService.availability(input).ingredients) {
+        for (const i of needsOf(input)) {
           if ('toTaste' in i || 'staple' in i || 'approximate' in i) continue;
           const key = `${i.unit}|${i.name}`;
           const need = needs.get(key);
@@ -190,18 +267,18 @@ export function createShoppingService(
           const product = productService.findOrCreate(name, unit);
           const short = toNetFrame(product, needed - inStock, unit);
           const wanted = unit === 'g' || unit === 'ml' ? short : Math.ceil(short - 1e-9);
-          const lines = this.list().filter((line) => line.productId === product.id);
           // A line without a quantity means "buy some": nothing to add to it.
-          if (lines.some((line) => line.quantity === null)) continue;
-          const listed = lines.reduce((sum, line) => sum + (convertQuantity(line.quantity ?? 0, line.unit, unit, product) ?? 0), 0);
+          const listed = listedFor(input.id, product, unit);
+          if (listed === null) continue;
           const quantity = round(wanted - listed);
-          if (quantity > 0) added.push(this.add({ name, quantity, unit }));
+          if (quantity > 0) added.push(this.add({ name, quantity, unit }, input.id));
         }
         return added;
       });
     },
 
-    add(input: z.input<typeof shoppingAdd>) {
+    /** `recipeId` is for `addMissing` only, which has checked that the recipe is the household's. */
+    add(input: z.input<typeof shoppingAdd>, recipeId: number | null = null) {
       const product = productService.findOrCreate(input.name, input.unit);
       // When explicitly marked non-food (or given a category when none was set yet), save it on the product.
       const patch: { isFood?: boolean; category?: string } = {};
@@ -223,6 +300,7 @@ export function createShoppingService(
             eq(shoppingItems.unit, unit),
             eq(shoppingItems.checked, false),
             eq(shoppingItems.source, 'manual'),
+            recipeId === null ? isNull(shoppingItems.recipeId) : eq(shoppingItems.recipeId, recipeId),
           ),
         )
         .get();
@@ -234,7 +312,7 @@ export function createShoppingService(
           .run();
         return this.get(same.id);
       }
-      const row = db.insert(shoppingItems).values({ householdId: hid, productId: product.id, quantity, unit }).returning().get();
+      const row = db.insert(shoppingItems).values({ householdId: hid, productId: product.id, quantity, unit, recipeId }).returning().get();
       return this.get(row.id);
     },
 
@@ -268,7 +346,8 @@ export function createShoppingService(
      * line is linked to the meals that go short, earliest first. With `shoppingDate` (the day of the trip, made
      * before cooking), shortfalls of earlier days cannot be bought in time and are returned apart. Staples, "to taste"
      * ingredients and products with a "plenty of it" marker are never added; countable items are rounded up to whole
-     * pieces. Manually added items are left untouched.
+     * pieces. Manually added items are left untouched; what was added for a recipe (see `addMissing`) is taken off
+     * what that recipe's planned meals are short of, so it is not asked for twice.
      */
     generate({ from, to, includeLowStock, shoppingDate, minStockDays }: z.infer<typeof shoppingGenerate>) {
       const needs = new Map<
@@ -288,6 +367,21 @@ export function createShoppingService(
       const { meals, ledger, products: byId } = projection.project({ from, to });
       const notCoverable: (Shortfall & { mealId: number; meal: string })[] = [];
       const expiryWarnings: ExpiryWarning[] = meals.flatMap((m) => m.expiryWarnings);
+      const added = addedForRecipes();
+      /** Uses up the lines added for this recipe on what one of its meals needs; returns what is still short. */
+      const afterAdded = (recipeId: number, productId: number, unit: string, missing: number) => {
+        const product = byId.get(productId)!;
+        let left = missing;
+        for (const line of added.get(`${recipeId}|${productId}`) ?? []) {
+          const net = convertQuantity(line.quantity, line.unit, unit, product);
+          if (net === null || net <= 0 || left <= 0) continue;
+          const available = toDrainedFrame(product, net, unit);
+          const used = Math.min(available, left);
+          left -= used;
+          line.quantity *= 1 - used / available;
+        }
+        return left;
+      };
       for (const meal of meals)
         for (const ing of meal.ingredients) {
           if (ing.missing <= 0) continue;
@@ -303,9 +397,11 @@ export function createShoppingService(
             });
             continue;
           }
+          const missing = afterAdded(meal.recipeId, ing.productId, ing.unit, ing.missing);
+          if (missing <= 1e-6) continue;
           const entry = entryOf(ing.productId, ing.unit);
-          entry.mealQuantity += ing.missing;
-          entry.meals.set(meal.mealId, (entry.meals.get(meal.mealId) ?? 0) + ing.missing);
+          entry.mealQuantity += missing;
+          entry.meals.set(meal.mealId, (entry.meals.get(meal.mealId) ?? 0) + missing);
         }
 
       if (includeLowStock) {

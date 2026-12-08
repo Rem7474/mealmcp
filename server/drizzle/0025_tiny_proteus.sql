@@ -1,0 +1,1 @@
+ALTER TABLE `shopping_items` ADD `recipe_id` integer REFERENCES recipes(id) ON DELETE set null;

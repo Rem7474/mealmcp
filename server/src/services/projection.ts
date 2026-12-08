@@ -46,6 +46,7 @@ export interface ProjectedIngredient {
 
 export interface ProjectedMeal {
   mealId: number;
+  recipeId: number;
   date: string;
   mealType: MealType;
   name: string;
@@ -104,6 +105,7 @@ export function createProjectionService(
       .all();
     return rows.map(({ recipeId, recipeServings, servings, ...meal }) => ({
       ...meal,
+      recipeId,
       ingredients: wanted
         .filter((i) => i.recipeId === recipeId)
         .map((i) => ({ productId: i.productId, unit: i.unit, quantity: (i.quantity * servings) / recipeServings })),
@@ -166,13 +168,33 @@ export function createProjectionService(
     /**
      * Whether a recipe could be cooked on `date`, once the meals planned before have had their share. Meals of that
      * day only count when `mealType` says which slot the recipe is for: those of the earlier slots are served first.
+     * With `untilOwnMeal`, the meals up to `date` are served until the first one of this very recipe, if it is planned.
      */
-    availability({ id, servings, date, mealType }: { id: number; servings?: number; date: string; mealType?: MealType }) {
+    availability({
+      id,
+      servings,
+      date,
+      mealType,
+      untilOwnMeal,
+    }: {
+      id: number;
+      servings?: number;
+      date: string;
+      mealType?: MealType;
+      untilOwnMeal?: boolean;
+    }) {
       const recipe = recipeService.get(id);
-      const day = laterOf(date, today());
+      let day = laterOf(date, today());
       const products = productsById();
       const ledger = createLedger(stock.list());
-      const earlier = plannedMeals(today(), day).filter((m) => m.date < day || (!!mealType && SLOT[m.mealType] < SLOT[mealType]));
+      const planned = plannedMeals(today(), day);
+      let earlier = planned.filter((m) => m.date < day || (!!mealType && SLOT[m.mealType] < SLOT[mealType]));
+      if (untilOwnMeal) {
+        const own = planned.findIndex((m) => m.recipeId === id);
+        earlier = own < 0 ? planned : planned.slice(0, own);
+        // Not planned: it may be cooked any day, starting today.
+        day = planned[own]?.date ?? today();
+      }
       walk(earlier, ledger, products);
       const scale = (servings ?? recipe.servings) / recipe.servings;
       const expiryWarnings: ExpiryWarning[] = [];
