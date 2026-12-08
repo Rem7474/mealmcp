@@ -26,14 +26,14 @@ export function registerNutritionTools({ nutrition, tool, ro, rw }: ToolContext)
   );
   tool(
     'get_recipe_nutrition',
-    'Calories and macros of a recipe, in total and per serving. coverage.missing lists ingredients without values, coverage.noWeight those whose quantity cannot be turned into grams (set gramsPerPiece with update_product for pieces): totals are then a lower bound.',
+    'Calories and macros of a recipe, in total and per serving. coverage.missing lists ingredients without values, coverage.noWeight those whose quantity cannot be turned into grams (set gramsPerPiece with update_product for pieces): totals are then a lower bound. coverage.estimated lists ingredients counted with a typical weight per piece: say the figures are approximate.',
     s.idParam.shape,
     ro,
     (a) => nutrition.recipe(a.id),
   );
   tool(
     'get_meal_plan_nutrition',
-    'What one person eats per day (calories, protein, carbs, fat, fiber...) from the planned recipes between two dates. Free-text meals are not counted.',
+    'What one person eats per day (calories, protein, carbs, fat, fiber...) from the planned recipes between two dates. Free-text meals are not counted. Pieces without a known weight may be counted with a typical one.',
     s.nutritionPlan.shape,
     ro,
     (a) => nutrition.plan(a),

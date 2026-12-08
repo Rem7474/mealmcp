@@ -93,6 +93,9 @@ export function RecipeNutrition({ id }: { id: number }) {
             </p>
           )}
           {noWeight}
+          {coverage.estimated.length > 0 && (
+            <p className="mt-1 text-muted">{t('nutrition.estimated', { names: coverage.estimated.join(', ') })}</p>
+          )}
         </>
       )}
     </div>
