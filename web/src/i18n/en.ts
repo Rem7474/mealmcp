@@ -700,6 +700,7 @@ export const en = {
   'nutrition.carbsAria': 'Carbs per 100 g of {name}',
   'nutrition.fatAria': 'Fat per 100 g of {name}',
   'nutrition.incomplete': 'Lower bound: no values for {names}.',
+  'nutrition.noWeight': 'Lower bound: unknown weight for {names}.',
   'nutrition.manual': 'typed by hand',
   'nutrition.unset': 'No values yet',
   'nutrition.edit': 'Edit',

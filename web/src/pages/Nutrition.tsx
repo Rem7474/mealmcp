@@ -57,10 +57,18 @@ export function RecipeNutrition({ id }: { id: number }) {
   }, [on, incomplete, id, queryClient]);
   if (!on || !data) return null;
   const { perServing: p, coverage } = data;
+  const noWeight = coverage.noWeight.length > 0 && (
+    <p className="mt-1 text-muted">{t('nutrition.noWeight', { names: coverage.noWeight.join(', ') })}</p>
+  );
   return (
     <div className="mt-2 text-sm">
       {coverage.covered === 0 ? (
-        <p className="text-muted">{looking ? t('nutrition.looking') : t('nutrition.none')}</p>
+        <>
+          {(looking || coverage.missing.length > 0 || !noWeight) && (
+            <p className="text-muted">{looking ? t('nutrition.looking') : t('nutrition.none')}</p>
+          )}
+          {noWeight}
+        </>
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -79,11 +87,12 @@ export function RecipeNutrition({ id }: { id: number }) {
               {t('nutrition.fiber')} {p.fiber} g
             </Badge>
           </div>
-          {!coverage.complete && (
+          {incomplete && (
             <p className="mt-1 text-muted">
               {looking ? t('nutrition.looking') : t('nutrition.incomplete', { names: coverage.missing.join(', ') })}
             </p>
           )}
+          {noWeight}
         </>
       )}
     </div>
