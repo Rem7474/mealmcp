@@ -1,4 +1,4 @@
-import { Plus, Star, X } from '@phosphor-icons/react';
+import { CaretRight, Plus, Star, X } from '@phosphor-icons/react';
 import {
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
@@ -138,6 +138,29 @@ export function Badge({
     <span className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${tones[tone]} ${className}`}>
       {children}
     </span>
+  );
+}
+
+/** One labelled figure: the same grey label column and spacing for every metric of a block (cost, nutrition). */
+export function MetricRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 py-1.5 text-sm">
+      <span className="w-20 shrink-0 text-xs font-medium uppercase tracking-wide text-muted">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/** Folded details with one look everywhere: a chevron, a tap-sized summary, the content in muted text. */
+export function Disclosure({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return (
+    <details className="group text-sm text-muted">
+      <summary className="-mx-1 flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md px-1 hover:text-ink [&::-webkit-details-marker]:hidden">
+        <CaretRight size={12} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-90" />
+        {summary}
+      </summary>
+      <div className="space-y-1 pb-1 pl-4">{children}</div>
+    </details>
   );
 }
 

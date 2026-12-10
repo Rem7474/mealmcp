@@ -5,7 +5,7 @@ import { api, useAction } from '../api';
 import { formatNumber } from '../format';
 import { type MessageKey, useI18n, useT } from '../i18n';
 import type { CatalogLookup, HouseholdSettings, NutrientValues, NutritionHit, Product, RecipeNutritionInfo } from '../types';
-import { Badge, Button, Input } from '../ui';
+import { Badge, Button, Disclosure, Input, MetricRow } from '../ui';
 import { CameraScan, canScan, cleanCode, isCode } from './Scan';
 import { parseQty } from './shared';
 
@@ -59,7 +59,7 @@ export function RecipeNutrition({ id }: { id: number }) {
   if (!on || !data) return null;
   const { perServing: p, coverage } = data;
   const noWeight = coverage.noWeight.length > 0 && (
-    <p className="mt-1 text-muted">{t('nutrition.noWeight', { names: coverage.noWeight.join(', ') })}</p>
+    <p className="text-muted">{t('nutrition.noWeight', { names: coverage.noWeight.join(', ') })}</p>
   );
   const lowerBound = incomplete || coverage.noWeight.length > 0;
   return (
@@ -73,8 +73,7 @@ export function RecipeNutrition({ id }: { id: number }) {
         </>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-muted">{t('nutrition.perServing')}</span>
+          <MetricRow label={t('nutrition.perServing')}>
             <Badge tone="accent">
               {lowerBound && '≥ '}
               {Math.round(p.kcal)} kcal
@@ -91,17 +90,14 @@ export function RecipeNutrition({ id }: { id: number }) {
             <Badge>
               {t('nutrition.fiber')} {formatNumber(p.fiber ?? 0)} g
             </Badge>
-          </div>
-          {looking && incomplete && <p className="mt-1 text-muted">{t('nutrition.looking')}</p>}
+          </MetricRow>
+          {looking && incomplete && <p className="text-muted">{t('nutrition.looking')}</p>}
           {(lowerBound || coverage.estimated.length > 0) && (
-            <details className="mt-1 text-muted">
-              <summary className="cursor-pointer">ⓘ {t('nutrition.details')}</summary>
-              {incomplete && !looking && <p className="mt-1">{t('nutrition.incomplete', { names: coverage.missing.join(', ') })}</p>}
+            <Disclosure summary={t('nutrition.details')}>
+              {incomplete && !looking && <p>{t('nutrition.incomplete', { names: coverage.missing.join(', ') })}</p>}
               {noWeight}
-              {coverage.estimated.length > 0 && (
-                <p className="mt-1">{t('nutrition.estimated', { names: coverage.estimated.join(', ') })}</p>
-              )}
-            </details>
+              {coverage.estimated.length > 0 && <p>{t('nutrition.estimated', { names: coverage.estimated.join(', ') })}</p>}
+            </Disclosure>
           )}
         </>
       )}
