@@ -67,7 +67,7 @@ describe('recipe nutrition', () => {
     expect(await screen.findByText('≥ 531 kcal')).toBeTruthy();
     expect(screen.getByText('Glucides 55,8 g')).toBeTruthy();
     const note = screen.getByText('Minimum : poids inconnu pour Guacamole.');
-    expect(note.closest('details')?.querySelector('summary')?.textContent).toContain('À propos de ces valeurs');
+    expect(note.closest('details')?.querySelector('summary')?.textContent).toContain('Comment sont calculées ces valeurs ?');
     await userEvent.click(screen.getByTitle('English'));
   });
 });

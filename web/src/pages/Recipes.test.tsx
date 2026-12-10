@@ -149,8 +149,9 @@ describe('Recipe page', () => {
   it('shows what the recipe costs, what is missing, and scales the ingredients', async () => {
     recipeApi(cooked);
     renderApp(<Recipes />);
-    expect(await screen.findByText('Cost: at least €1.60 per serving (€6.40 in total)')).toBeInTheDocument();
-    expect(screen.getByText('1 price missing')).toBeInTheDocument();
+    expect(await screen.findByText('≥ €1.60')).toBeInTheDocument();
+    expect(screen.getByText('per serving (€6.40 in total)')).toBeInTheDocument();
+    expect(screen.getByText('1 ingredient without a price')).toBeInTheDocument();
     expect(screen.getByText('No price yet for: Pepper.')).toBeInTheDocument();
     expect(await screen.findByText('ingredients missing')).toBeInTheDocument();
     expect(screen.getByText('400 g')).toBeInTheDocument();
@@ -207,8 +208,9 @@ describe('Recipe page', () => {
       'GET /recipes/12/cost': { status: 200, body: { servings: 1, totalCents: 79, perServingCents: 79, unpricedIngredients: unpriced } },
     });
     renderApp(<Recipes />);
-    expect(await screen.findByText('Cost: at least €0.79')).toBeInTheDocument();
-    expect(screen.getByText('4 prices missing')).toBeInTheDocument();
+    expect(await screen.findByText('≥ €0.79')).toBeInTheDocument();
+    expect(screen.getByText('per serving')).toBeInTheDocument();
+    expect(screen.getByText('4 ingredients without a price')).toBeInTheDocument();
     expect(screen.queryByText(/in total/)).toBeNull();
   });
 

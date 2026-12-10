@@ -12,10 +12,12 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  Disclosure,
   Empty,
   Fab,
   Field,
   Input,
+  MetricRow,
   Select,
   Sheet,
   Stars,
@@ -586,17 +588,24 @@ function CostLine({ cost, currency }: { cost: RecipeCost; currency: string }) {
   const t = useT();
   if (cost.totalCents <= 0) return <p className="text-sm">{t('recipes.cost.none')}</p>;
   const unpriced = cost.unpricedIngredients;
-  const values = { perServing: formatMoney(cost.perServingCents, currency), total: formatMoney(cost.totalCents, currency) };
-  // For a single serving the total would only repeat the figure.
-  const key = `recipes.cost${unpriced.length > 0 ? '.min' : ''}${cost.servings === 1 ? '.single' : ''}` as MessageKey;
   return (
-    <div className="text-sm">
-      <p>{t(key, values)}</p>
+    <div>
+      <MetricRow label={t('recipes.cost.label')}>
+        <Badge tone="accent">
+          {unpriced.length > 0 ? '≥ ' : '~ '}
+          {formatMoney(cost.perServingCents, currency)}
+        </Badge>
+        {/* For a single serving the total would only repeat the figure. */}
+        <span className="text-muted">
+          {cost.servings === 1
+            ? t('recipes.cost.perServing')
+            : t('recipes.cost.perServingTotal', { total: formatMoney(cost.totalCents, currency) })}
+        </span>
+      </MetricRow>
       {unpriced.length > 0 && (
-        <details className="text-muted">
-          <summary className="cursor-pointer">{t('recipes.cost.missing', { n: unpriced.length })}</summary>
+        <Disclosure summary={t('recipes.cost.missing', { n: unpriced.length })}>
           <p>{t('recipes.cost.unpriced', { names: unpriced.join(', ') })}</p>
-        </details>
+        </Disclosure>
       )}
     </div>
   );
